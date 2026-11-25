@@ -5,6 +5,8 @@
 pkgs.mkShell {
   packages = with pkgs; [
     cmake
+    libsecret
+    pkg-config
     gnutls
     gcc
     just

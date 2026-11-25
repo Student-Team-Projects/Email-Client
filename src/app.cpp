@@ -2,6 +2,7 @@
 #include "frontend/app_frontend.hpp"
 #include "backend/mail_types.h"
 #include "backend/mailbox.h"
+#include "backend/credential_store.h"
 #include <memory>
 #include <algorithm>
 
@@ -24,6 +25,57 @@ namespace{
             std::ofstream config_file_new(Application::get_config_path());
             config_file_new << "[]" << std::endl;
             config_file_new.close();
+        }
+
+        const auto config_path = Application::get_config_path();
+        std::error_code permission_error;
+        std::filesystem::permissions(config_path,
+            std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+            std::filesystem::perm_options::replace, permission_error);
+        if (permission_error) {
+            throw std::runtime_error("Could not secure account configuration: " +
+                                     permission_error.message());
+        }
+
+        std::ifstream config_file(config_path);
+        nlohmann::json config;
+        config_file >> config;
+
+        bool migrated = false;
+        for (auto& account : config) {
+            if (!account.is_object()) continue;
+            const auto password = account.find("password");
+            if (password == account.end()) continue;
+
+            const auto username = account.at("username").get<std::string>();
+            const auto imap_host = account.at("imapHost").get<std::string>();
+            credential_store::store(username, imap_host,
+                                     password->get<std::string>());
+            account.erase("password");
+            migrated = true;
+        }
+
+        if (migrated) {
+            auto temporary_path = config_path;
+            temporary_path += ".tmp";
+            std::ofstream updated_config(temporary_path, std::ios::trunc);
+            if (!updated_config) {
+                throw std::runtime_error("Could not create updated account configuration");
+            }
+            updated_config << config.dump(2) << std::endl;
+            updated_config.close();
+            if (!updated_config) {
+                throw std::runtime_error("Could not write updated account configuration");
+            }
+
+            std::filesystem::permissions(temporary_path,
+                std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+                std::filesystem::perm_options::replace, permission_error);
+            if (permission_error) {
+                throw std::runtime_error("Could not secure updated account configuration: " +
+                                         permission_error.message());
+            }
+            std::filesystem::rename(temporary_path, config_path);
         }
     }
 }
@@ -169,9 +221,9 @@ Mailbox Application::get_current_mailbox()
         // We have to handle this more gracefully
         throw std::runtime_error("No app password provided for the current email address!");
     }
-    account.password = (*user)["password"];
     account.smtpHost = (*user)["smtpHost"];
     account.imapHost = (*user)["imapHost"];
+    account.password = credential_store::lookup(account.username, account.imapHost);
 
     return Mailbox(account);
 }

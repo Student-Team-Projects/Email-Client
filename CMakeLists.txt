@@ -5,6 +5,9 @@ project(email_client
   VERSION 1.0.0
 )
 
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(LIBSECRET REQUIRED IMPORTED_TARGET libsecret-1)
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -178,6 +181,7 @@ add_subdirectory(src/logging)
 # and the tests) gets their headers and libraries too
 list(REMOVE_ITEM _deferred_link_libraries PRIVATE)
 target_link_libraries(email_client_core PUBLIC ${_deferred_link_libraries})
+target_link_libraries(email_client_core PUBLIC PkgConfig::LIBSECRET)
 target_link_directories(email_client_core PUBLIC ${_deferred_link_directories})
 
 # Define the email_client executable

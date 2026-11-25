@@ -19,6 +19,7 @@ depends=(
   'libffi'
   'sqlite'
   'libxml2'
+  'libsecret'
 
   # AUR – skips having to install it by hand just for us
   'vmime'

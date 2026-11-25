@@ -1,6 +1,7 @@
 #include "new_account_dialog.hpp"
 #include "app_theme.hpp"
 #include "account_helper.hpp"
+#include "backend/credential_store.h"
 #include <filesystem>
 
 namespace {
@@ -162,6 +163,16 @@ bool NewAccountDialog::add_account(const Account& new_account){
         }
     }
 
+    try {
+        credential_store::store(new_account.username, new_account.imapHost,
+                                new_account.password);
+    } catch (const std::exception& e) {
+        logging::log(std::string("Failed to save account password: ") + e.what());
+        messageBox("Could not save the account password to the system keyring.",
+                   mfError | mfOKButton);
+        return false;
+    }
+
     config.push_back(accountToJson(new_account));
 
     std::ofstream new_config_file(path, std::ios::trunc);
@@ -173,7 +184,7 @@ bool NewAccountDialog::add_account(const Account& new_account){
         return false;
     }
 
-    // The file holds passwords: readable only by the user (was 0664)
+    // Keep account configuration private to the current user.
     std::error_code ec;
     std::filesystem::permissions(path,
         std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
