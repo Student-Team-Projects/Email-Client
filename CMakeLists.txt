@@ -26,6 +26,8 @@ option(EXTERNAL_SQLITE "If OFF, then build SQLite3 and link to it for developmen
 option(EXTERNAL_LIBXML2 "If OFF, then build LibXml2 and link to it for development" OFF)
 
 option(EC_WERROR "Treat warnings in our own targets as errors (on in CI)" OFF)
+set(SANITIZE "" CACHE STRING
+  "Comma-separated sanitizers for our code and tests, e.g. address,undefined")
 
 set(_deferred_link_libraries ";")
 function(deferred_link_libraries)
@@ -147,6 +149,13 @@ endif()
 
 
 # == END FETCH LIBRARIES ===============================================
+
+# Sanitizers apply to everything defined below (our code and GoogleTest), not to
+# the fetched libraries above, so their own bugs do not fail our tests
+if(SANITIZE)
+  add_compile_options(-fsanitize=${SANITIZE} -fno-sanitize-recover=all -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=${SANITIZE})
+endif()
 
 # Warnings for the new modules and the tests; the old code is not held to them
 add_library(ec_warnings INTERFACE)
