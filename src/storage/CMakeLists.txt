@@ -2,6 +2,7 @@
 # accounts and the mail cache. Uses SQLite, but its headers do not include
 # sqlite3.h, so SQLite is linked privately and does not leak to its users.
 add_library(ec_storage STATIC
+    account_store.cpp
     migrations.cpp
     sqlite.cpp
 )
