@@ -128,6 +128,7 @@ std::string HtmlParser::extract_text(const std::string& html) {
     htmlDocPtr doc = htmlReadMemory(html.c_str(), html.size(), nullptr, nullptr, HTML_PARSE_NOERROR | HTML_PARSE_NOWARNING);
     if (doc == nullptr) {
         logging::log("Failed to parse HTML");
+        logging::log(html);
         throw std::runtime_error("Failed to parse HTML");
     }
 
