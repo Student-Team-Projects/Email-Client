@@ -21,6 +21,7 @@ add_executable(email_client_tests
   core/paths_test.cpp
   logging/log_test.cpp
   storage/account_store_test.cpp
+  storage/mail_database_test.cpp
   storage/mail_repository_test.cpp
   storage/migrations_test.cpp
   storage/sqlite_test.cpp
