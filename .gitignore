@@ -2,6 +2,7 @@ config.json
 recipients.txt
 
 build/
+build-*/
 .vscode/
 .cache
 
