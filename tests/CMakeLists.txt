@@ -20,12 +20,18 @@ add_executable(email_client_tests
   core/error_test.cpp
   core/paths_test.cpp
   logging/log_test.cpp
+  storage/account_store_test.cpp
+  storage/mail_database_test.cpp
+  storage/mail_repository_test.cpp
+  storage/migrations_test.cpp
+  storage/sqlite_test.cpp
 )
 target_include_directories(email_client_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(email_client_tests PRIVATE
   email_client_core
   ec_core
   ec_logging
+  ec_storage
   ec_warnings
   GTest::gmock_main
 )

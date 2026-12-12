@@ -170,6 +170,7 @@ target_compile_options(ec_warnings INTERFACE
 # compile or link instead of creeping in.
 add_subdirectory(src/core)
 add_subdirectory(src/logging)
+add_subdirectory(src/storage)
 
 # All sources except main.cpp go into a static library, so the tests can link
 # against the same code as the email_client executable

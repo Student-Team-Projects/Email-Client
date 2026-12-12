@@ -9,8 +9,8 @@ namespace ec {
 
 // Where the client keeps its files, following the XDG Base Directory spec.
 struct Paths {
-    std::filesystem::path config_dir;  // $XDG_CONFIG_HOME/email_client: accounts, settings
-    std::filesystem::path data_dir;    // $XDG_DATA_HOME/email_client: the mail cache
+    std::filesystem::path config_dir;  // $XDG_CONFIG_HOME/email_client: settings
+    std::filesystem::path data_dir;    // $XDG_DATA_HOME/email_client: accounts and the mail cache
     std::filesystem::path state_dir;   // $XDG_STATE_HOME/email_client: logs
 
     // Unset, empty or relative XDG variables fall back to the defaults under

@@ -138,6 +138,7 @@ does not build. So far:
 |---|---|---|---|
 | `ec_core` | `src/core/` | `Result`/`Error`, shared types, `Paths` | the standard library only |
 | `ec_logging` | `src/logging/` | `ec::log` | `ec_core` |
+| `ec_storage` | `src/storage/` | SQLite wrappers, schema migrations, `AccountStore`, `MailRepository` | `ec_core`, `ec_logging`, SQLite (private) |
 
 The old code (`src/backend/`, `src/app.cpp`, `src/frontend/`) is still in
 `email_client_core` until it is replaced. The HTML parser
@@ -154,6 +155,18 @@ The old code (`src/backend/`, `src/app.cpp`, `src/frontend/`) is still in
   reformatted.
 - Warnings are on (`-Wall -Wextra -Wpedantic`, via `ec_warnings`): link
   `ec_warnings` privately into every new target.
+
+#### Storage
+
+The accounts (with their passwords, for now in plain text; the file is
+readable only by its owner) and the mail cache live in one SQLite database,
+`$XDG_DATA_HOME/email_client/mail.db`, opened with
+`ec::storage::open_mail_database`. The schema is versioned with
+`PRAGMA user_version`: a change to it is a new entry in
+`src/storage/migrations.cpp`, never an edit of a released one. A database
+connection (`Database`) and the repositories using it belong to one thread;
+each thread opens its own connection (the file is in WAL mode, so the UI can
+read while a worker writes). Tests use `Database::open_in_memory()`.
 
 ### Releases and notifications
 
