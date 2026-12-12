@@ -26,6 +26,8 @@ option(EXTERNAL_VMIME "If OFF, then build VMime and link to it for development" 
 option(EXTERNAL_SQLITE "If OFF, then build SQLite3 and link to it for development" OFF)
 option(EXTERNAL_LIBXML2 "If OFF, then build LibXml2 and link to it for development" OFF)
 
+option(EC_WERROR "Treat warnings in our own targets as errors (on in CI)" OFF)
+
 if(ENABLE_LOG)
   add_definitions(-DLOG)
 endif()
@@ -151,6 +153,19 @@ endif()
 
 # == END FETCH LIBRARIES ===============================================
 
+# Warnings for the new modules and the tests; the old code is not held to them
+add_library(ec_warnings INTERFACE)
+target_compile_options(ec_warnings INTERFACE
+  -Wall -Wextra -Wpedantic
+  $<$<BOOL:${EC_WERROR}>:-Werror>
+)
+
+# New modules, each its own library. Dependencies only go down
+# (core -> storage/mime/net -> sync -> service -> frontend), and a module
+# links only what it may use, so a dependency going the wrong way fails to
+# compile or link instead of creeping in.
+add_subdirectory(src/core)
+
 # All sources except main.cpp go into a static library, so the tests can link
 # against the same code as the email_client executable
 add_library(email_client_core STATIC
@@ -177,7 +192,7 @@ add_subdirectory(src/logging)
 # Dependencies are PUBLIC, so everything linking email_client_core (the executable
 # and the tests) gets their headers and libraries too
 list(REMOVE_ITEM _deferred_link_libraries PRIVATE)
-target_link_libraries(email_client_core PUBLIC ${_deferred_link_libraries})
+target_link_libraries(email_client_core PUBLIC ${_deferred_link_libraries} ec_core)
 target_link_directories(email_client_core PUBLIC ${_deferred_link_directories})
 
 # Define the email_client executable
