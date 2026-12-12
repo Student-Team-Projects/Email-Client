@@ -1,39 +1,52 @@
 name: Discord PR merged
 
 # Announces every pull request merged into main on the team's Discord channel.
-# pull_request_target so that PRs from forks also have access to the webhook
-# secret; it is safe here because the job never checks out or runs PR code.
+# Runs on the push of the merge commit and looks up the PR it came from. (It
+# used pull_request_target, which GitHub now blocks on public repositories by
+# default.) A push to main is always in this repository, so the webhook secret
+# is available for PRs from forks too.
 on:
-  pull_request_target:
-    types: [closed]
+  push:
     branches: [main]
 
-permissions: {}
+permissions:
+  contents: read
+  pull-requests: read
 
 jobs:
   notify:
-    if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     steps:
       - name: Send Discord message
         env:
           WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
-          # Passed through env, never interpolated into the script, because
-          # the PR title and author are controlled by whoever opened the PR
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-          PR_AUTHOR_AVATAR: ${{ github.event.pull_request.user.avatar_url }}
-          MERGED_BY: ${{ github.event.pull_request.merged_by.login }}
-          HEAD_BRANCH: ${{ github.event.pull_request.head.label }}
-          ADDITIONS: ${{ github.event.pull_request.additions }}
-          DELETIONS: ${{ github.event.pull_request.deletions }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
         run: |
           if [ -z "$WEBHOOK" ]; then
             echo "::warning::DISCORD_WEBHOOK secret is not set, skipping"
             exit 0
           fi
+
+          PR_NUMBER=$(gh api "repos/$REPO/commits/$SHA/pulls" \
+            --jq '[.[] | select(.merged_at != null and .base.ref == "main")][0].number // empty')
+          if [ -z "$PR_NUMBER" ]; then
+            echo "Push without a merged pull request, nothing to announce"
+            exit 0
+          fi
+
+          # The PR title and author are controlled by whoever opened the PR, so
+          # they only ever go through jq --arg, never into the script itself
+          pr=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
+          PR_TITLE=$(jq -r .title <<<"$pr")
+          PR_URL=$(jq -r .html_url <<<"$pr")
+          PR_AUTHOR=$(jq -r .user.login <<<"$pr")
+          PR_AUTHOR_AVATAR=$(jq -r .user.avatar_url <<<"$pr")
+          MERGED_BY=$(jq -r .merged_by.login <<<"$pr")
+          HEAD_BRANCH=$(jq -r .head.label <<<"$pr")
+          ADDITIONS=$(jq -r .additions <<<"$pr")
+          DELETIONS=$(jq -r .deletions <<<"$pr")
 
           payload=$(jq -n \
             --arg number "$PR_NUMBER" \
