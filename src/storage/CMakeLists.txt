@@ -3,6 +3,7 @@
 # sqlite3.h, so SQLite is linked privately and does not leak to its users.
 add_library(ec_storage STATIC
     account_store.cpp
+    mail_repository.cpp
     migrations.cpp
     sqlite.cpp
 )

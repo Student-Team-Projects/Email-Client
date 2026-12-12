@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include "storage/mail_repository.hpp"
 #include "support/test_database.hpp"
 
 namespace ec::storage {
@@ -131,6 +132,44 @@ TEST_F(AccountStoreTest, RemoveDeletesTheAccount) {
     auto again = store.remove(alice->id);
     ASSERT_FALSE(again);
     EXPECT_EQ(again.error().kind, ErrorKind::NotFound);
+}
+
+TEST_F(AccountStoreTest, RemoveDeletesTheFoldersMessagesAndBodiesOfTheAccount) {
+    auto alice = store.add(make_account("alice@example.com"));
+    auto bob = store.add(make_account("bob@example.com"));
+    ASSERT_TRUE(alice);
+    ASSERT_TRUE(bob);
+    MailRepository mail(db);
+    const FolderInfo inbox{
+        .id = {}, .path = {"INBOX"}, .display_name = "Inbox", .special_use = SpecialUse::Inbox};
+    auto alice_folders = mail.replace_folders(alice->id, std::span(&inbox, 1));
+    auto bob_folders = mail.replace_folders(bob->id, std::span(&inbox, 1));
+    ASSERT_TRUE(alice_folders);
+    ASSERT_TRUE(bob_folders);
+    MessageHeader header;
+    header.uid = Uid{1};
+    header.from = "x@example.com";
+    for (const auto& folders : {*alice_folders, *bob_folders}) {
+        ASSERT_TRUE(mail.apply_sync(folders[0].id, {}, std::span(&header, 1), {}));
+        auto stored = mail.headers(folders[0].id, Page{0, 10});
+        ASSERT_TRUE(stored);
+        ASSERT_EQ(stored->size(), 1u);
+        ASSERT_TRUE(mail.store_body((*stored)[0].id, MessageBody{.text = "hello", .html = {}}));
+    }
+
+    ASSERT_TRUE(store.remove(alice->id));
+
+    auto count = [&](std::string_view table) {
+        auto stmt = db.prepare(std::format("SELECT count(*) FROM {}", table));
+        EXPECT_TRUE(stmt);
+        EXPECT_EQ(stmt->step(), true);
+        return stmt->column_int64(0);
+    };
+    EXPECT_EQ(count("folders"), 1);
+    EXPECT_EQ(count("messages"), 1);
+    EXPECT_EQ(count("bodies"), 1);
+    EXPECT_EQ(mail.folders(alice->id)->size(), 0u);
+    EXPECT_EQ(mail.message_count((*bob_folders)[0].id), 1);
 }
 
 }  // namespace
