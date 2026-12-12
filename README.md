@@ -140,7 +140,9 @@ does not build. So far:
 | `ec_logging` | `src/logging/` | `ec::log` | `ec_core` |
 
 The old code (`src/backend/`, `src/app.cpp`, `src/frontend/`) is still in
-`email_client_core` until it is replaced. New code follows these conventions:
+`email_client_core` until it is replaced. The HTML parser
+(`src/backend/html_parser.*`) is not replaced: it moves into the new
+`mime` module. New code follows these conventions:
 
 - C++23, everything in `namespace ec` (sub-namespaces per module, e.g. `ec::log`).
 - Files `snake_case.hpp` / `snake_case.cpp`; types `PascalCase`; functions,
