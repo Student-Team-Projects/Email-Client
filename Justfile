@@ -16,8 +16,14 @@ test *args:
   cmake --build build --parallel {{num_cpus()}}
   ctest --test-dir build/tests --output-on-failure {{args}}
 
+# Tests built with AddressSanitizer and UndefinedBehaviorSanitizer, in build-san/
+test-san *args:
+  cmake -S . -B build-san -DBUILD_TESTS=ON -DSANITIZE=address,undefined
+  cmake --build build-san --parallel {{num_cpus()}}
+  ctest --test-dir build-san/tests --output-on-failure {{args}}
+
 clean:
-  rm -rf build
+  rm -rf build build-san
 
 # Local test mail server, see dev/mail-server.sh
 mail-up:

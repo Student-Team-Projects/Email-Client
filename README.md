@@ -53,7 +53,7 @@ Run `dev/mail-server.sh` without arguments to see all commands. With `just`:
 | `alice@localhost` | `alice` | `smtps://localhost:3465` | `imaps://localhost:3993` |
 | `bob@localhost` | `bob` | `smtps://localhost:3465` | `imaps://localhost:3993` |
 
-- `run` uses a separate client config and cache in `dev/.state/`, with both
+- `run` uses a separate client config, cache and log in `dev/.state/`, with both
   accounts already added. Your real config is not touched.
 - The server's certificate is issued by a dev CA generated in `dev/.certs/`.
   `run` passes it to the client via `SSL_CERT_FILE`, so nothing is added to the
@@ -76,10 +76,26 @@ ctest --test-dir build/tests --output-on-failure
 Or `just test`. Extra arguments go to `ctest`, e.g. `just test -R HtmlParser`
 runs only the tests whose name matches `HtmlParser`.
 
-All sources except `src/main.cpp` are built into the `email_client_core`
-library, which both the client and the tests link against. CI (GitHub
-Actions) builds the project and runs the tests on every pull request and on
-every push to `main`.
+All sources except `src/main.cpp` are built into libraries, which both the
+client and the tests link against. CI (GitHub Actions) builds the project and
+runs the tests on every pull request and on every push to `main`: on Arch, on
+Ubuntu, and on Ubuntu with sanitizers. CI builds with `-DEC_WERROR=ON`, so a
+warning in the new modules or the tests fails it.
+
+Tests are labelled for `ctest -L`: `unit` (self-contained, the default kind)
+and `integration` (tests using real services such as the local mail server;
+their suite names end with `IntegrationTest`). `ctest` without `-L` runs both.
+
+#### Sanitizers
+
+```sh
+cmake -S . -B build-san -DBUILD_TESTS=ON -DSANITIZE=address,undefined
+cmake --build build-san --parallel "$(nproc)"
+ctest --test-dir build-san/tests --output-on-failure
+```
+
+Or `just test-san`. `SANITIZE` is passed to `-fsanitize=`, and applies to our
+code and the tests, not to the fetched libraries.
 
 Conventions (see `tests/backend/html_parser_test.cpp` for an example):
 
@@ -90,7 +106,95 @@ Conventions (see `tests/backend/html_parser_test.cpp` for an example):
 - Use `EXPECT_*` by default. Use `ASSERT_*` only when the rest of the test
   makes no sense after a failure, e.g. before using an element of a vector
   whose size was just checked.
-- Unit tests must not use the network or the user's config.
+- Unit tests must not use the network or the user's config. Use
+  `ec::test::TempDir` (`tests/support/temp_dir.hpp`) for files, and pass a
+  fake `EnvLookup` (`tests/support/fake_env.hpp`) instead of reading the real
+  environment.
+
+### Logging
+
+The client logs to `$XDG_STATE_HOME/email_client/email_client.log`
+(`~/.local/state/email_client/email_client.log` by default), never to the
+terminal. The level is set at runtime with `EMAIL_CLIENT_LOG`: `debug`, `info`,
+`warn` (default), `error` or `off`.
+
+```sh
+EMAIL_CLIENT_LOG=debug ./build/email_client
+tail -f ~/.local/state/email_client/email_client.log
+```
+
+In code: `ec::log::info("synced {} messages", count);` (`src/logging/log.hpp`,
+`std::format` syntax). Never log passwords or message contents.
+
+### Code structure and conventions
+
+The backend is being rewritten into modules, each its own CMake library, with
+dependencies going only downwards:
+`core → storage / mime / net → sync → service → frontend`. A module links only
+the modules (and third-party libraries) it may use, so a wrong-way dependency
+does not build. So far:
+
+| Library | Directory | Contents | Depends on |
+|---|---|---|---|
+| `ec_core` | `src/core/` | `Result`/`Error`, shared types, `Paths` | the standard library only |
+| `ec_logging` | `src/logging/` | `ec::log` | `ec_core` |
+| `ec_storage` | `src/storage/` | SQLite wrappers, schema migrations, `AccountStore`, `MailRepository` | `ec_core`, `ec_logging`, SQLite (private) |
+
+The old code (`src/backend/`, `src/app.cpp`, `src/frontend/`) is still in
+`email_client_core` until it is replaced. The HTML parser
+(`src/backend/html_parser.*`) is not replaced: it moves into the new
+`mime` module. New code follows these conventions:
+
+- C++23, everything in `namespace ec` (sub-namespaces per module, e.g. `ec::log`).
+- Files `snake_case.hpp` / `snake_case.cpp`; types `PascalCase`; functions,
+  variables and constants `snake_case`; enumerators `PascalCase`.
+- The public API does not throw: failures are returned as `ec::Result<T>`
+  (`std::expected<T, ec::Error>`, see `src/core/error.hpp`).
+- Use `std::format` (not `std::print`: GCC 13 on Ubuntu 24.04 lacks it).
+- Format new files with `clang-format` (`.clang-format`). Old files are not
+  reformatted.
+- Warnings are on (`-Wall -Wextra -Wpedantic`, via `ec_warnings`): link
+  `ec_warnings` privately into every new target.
+
+#### Storage
+
+The accounts (with their passwords, for now in plain text; the file is
+readable only by its owner) and the mail cache live in one SQLite database,
+`$XDG_DATA_HOME/email_client/mail.db`, opened with
+`ec::storage::open_mail_database`. The schema is versioned with
+`PRAGMA user_version`: a change to it is a new entry in
+`src/storage/migrations.cpp`, never an edit of a released one. A database
+connection (`Database`) and the repositories using it belong to one thread;
+each thread opens its own connection (the file is in WAL mode, so the UI can
+read while a worker writes). Tests use `Database::open_in_memory()`.
+
+### Releases and notifications
+
+Releases are driven by labels on pull requests. When a PR labelled
+`release:patch`, `release:minor` or `release:major` is merged into `main`,
+`.github/workflows/aur-release.yml`, after the CI passes:
+
+1. bumps the last version tag accordingly (e.g. `2.1.0` → `2.1.1` / `2.2.0` / `3.0.0`),
+2. builds and installs the package from `aur/PKGBUILD` in an Arch container,
+3. tags the merge commit with the new version,
+4. pushes the updated `PKGBUILD` and `.SRCINFO` to the
+   [AUR package](https://aur.archlinux.org/packages/email-client).
+
+A PR without one of these labels only runs the CI. With several, the biggest
+bump wins. The label can also be added after the merge: then re-run the
+workflow run of the merge commit. Nothing has to be edited by hand; the
+version lives only in the git tags.
+
+The team's Discord channel gets a message for every PR merged into `main`
+(`.github/workflows/discord-pr-merged.yml`) and one for every release: success
+when the new version is on the AUR, an error when the CI or the release failed.
+
+Repository secrets (Settings → Secrets and variables → Actions):
+
+| Secret | Value |
+|---|---|
+| `AUR_SSH_PRIVATE_KEY` | Private SSH key whose public key is on the AUR account maintaining the package |
+| `DISCORD_WEBHOOK` | Discord webhook URL of the channel; without it the messages are skipped |
 
 ## License
 

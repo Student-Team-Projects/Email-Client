@@ -12,7 +12,7 @@
 #   logs                 follow server logs
 #   send [to] [subject]  send a test mail from bob (default: to alice@localhost)
 #   run [args...]        run ./build/email_client against the server (starts it if needed),
-#                        with a separate config
+#                        with a separate config, cache and log
 #   reset                remove the client config and cache used by `run`
 #   certs                regenerate certificates
 
@@ -183,7 +183,7 @@ cmd_run() {
   [[ -x "$bin" ]] || die "$bin not found, build it first: just build"
   is_running || cmd_up
   write_client_config
-  XDG_CONFIG_HOME="$STATE_DIR/config" XDG_DATA_HOME="$STATE_DIR/data" \
+  XDG_CONFIG_HOME="$STATE_DIR/config" XDG_DATA_HOME="$STATE_DIR/data" XDG_STATE_HOME="$STATE_DIR/state" \
     SSL_CERT_FILE="$CERT_DIR/ca-bundle.pem" exec "$bin" "$@"
 }
 

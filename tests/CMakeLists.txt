@@ -17,11 +17,33 @@ include(GoogleTest)
 # e.g. src/backend/html_parser.cpp is tested in tests/backend/html_parser_test.cpp
 add_executable(email_client_tests
   backend/html_parser_test.cpp
+  core/error_test.cpp
+  core/paths_test.cpp
+  logging/log_test.cpp
+  storage/account_store_test.cpp
+  storage/mail_database_test.cpp
+  storage/mail_repository_test.cpp
+  storage/migrations_test.cpp
+  storage/sqlite_test.cpp
 )
+target_include_directories(email_client_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(email_client_tests PRIVATE
   email_client_core
+  ec_core
+  ec_logging
+  ec_storage
+  ec_warnings
   GTest::gmock_main
 )
-target_compile_options(email_client_tests PRIVATE -Wall -Wextra -Wpedantic)
 
-gtest_discover_tests(email_client_tests)
+# ctest labels: `ctest -L unit` runs the fast, self-contained tests,
+# `ctest -L integration` the ones using real services (e.g. the local mail
+# server). Integration test suites are named *IntegrationTest.
+gtest_discover_tests(email_client_tests
+  TEST_FILTER "-*IntegrationTest.*"
+  PROPERTIES LABELS unit
+)
+gtest_discover_tests(email_client_tests
+  TEST_FILTER "*IntegrationTest.*"
+  PROPERTIES LABELS integration
+)

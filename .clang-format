@@ -1,0 +1,22 @@
+# Applies to new code (src/core, src/logging and later modules, new tests).
+# Old files are not reformatted, so their history stays readable; they go away
+# with the old backend.
+BasedOnStyle: Google
+IndentWidth: 4
+ColumnLimit: 100
+AccessModifierOffset: -4
+DerivePointerAlignment: false
+PointerAlignment: Left
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortCaseLabelsOnASingleLine: true
+AlignConsecutiveShortCaseStatements:
+  Enabled: true
+IncludeBlocks: Regroup
+IncludeCategories:
+  # The header of this .cpp file comes first (Google style), then
+  # <system and library headers>, then "project headers"
+  - Regex: '^<'
+    Priority: 1
+  - Regex: '^"'
+    Priority: 2

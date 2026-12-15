@@ -1,10 +1,13 @@
 name: CI
 
 # Every push to any branch, plus pull requests (needed for PRs from forks,
-# whose pushes do not run workflows in this repository)
+# whose pushes do not run workflows in this repository). Pushes to `main` are
+# tested by aur-release.yml, which calls this workflow before releasing.
 on:
   push:
+    branches-ignore: [main]
   pull_request:
+  workflow_call:
 
 # A newer push to the same branch or PR cancels the older, now outdated run;
 # on main every commit is tested to the end
@@ -37,7 +40,7 @@ jobs:
           key: arch-${{ hashFiles('CMakeLists.txt') }}
 
       - name: Configure
-        run: cmake -S . -B build -DBUILD_TESTS=ON
+        run: cmake -S . -B build -DBUILD_TESTS=ON -DEC_WERROR=ON
 
       - name: Build
         run: cmake --build build --parallel "$(nproc)"
@@ -61,7 +64,33 @@ jobs:
           key: ubuntu-${{ hashFiles('CMakeLists.txt') }}
 
       - name: Configure
-        run: cmake -S . -B build -DBUILD_TESTS=ON
+        run: cmake -S . -B build -DBUILD_TESTS=ON -DEC_WERROR=ON
+
+      - name: Build
+        run: cmake --build build --parallel "$(nproc)"
+
+      - name: Test
+        run: ctest --test-dir build/tests --output-on-failure
+
+  # Our code and tests built with AddressSanitizer and UndefinedBehaviorSanitizer:
+  # memory errors, leaks and undefined behaviour fail the tests
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgnutls28-dev libicu-dev libncurses-dev libgpm-dev
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2.24
+        with:
+          key: sanitizers-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Configure
+        run: cmake -S . -B build -DBUILD_TESTS=ON -DEC_WERROR=ON -DSANITIZE=address,undefined
 
       - name: Build
         run: cmake --build build --parallel "$(nproc)"
