@@ -92,7 +92,7 @@ std::vector<Folder> Application::fetch_email_headers(){
     return emails;
 }
 
-std::string Application::get_email_body(const std::string &uid, const std::string &folder_path)
+EmailBodyData Application::get_email_body(const std::string &uid, const std::string &folder_path)
 {
     logging::log("app_get_email_body");
     Mailbox mailbox = get_current_mailbox();

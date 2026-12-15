@@ -70,7 +70,7 @@ std::vector<Folder> Mailbox::get_email_headers() noexcept
   return MailStorage::get_email_headers(account);
 }
 
-std::string Mailbox::get_email_body(const std::string &uid, const std::string& folder_path) noexcept
+EmailBodyData Mailbox::get_email_body(const std::string &uid, const std::string& folder_path) noexcept
 {
   logging::log("mailbox_get_email_body: uid "+uid+", path: "+folder_path);
   return MailStorage::get_email_body(account, uid, folder_path);

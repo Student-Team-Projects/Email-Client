@@ -30,3 +30,7 @@ struct Folder {
   std::string name;
   std::vector<MessageHeader> messages;
 };
+
+struct EmailBodyData {
+  std::vector<StyledLine> htmlLines;
+};

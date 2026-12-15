@@ -5,6 +5,7 @@
 #define Uses_TInputLine
 #define Uses_TEditor
 #define Uses_TLabel
+#define Uses_TScroller
 #define Uses_TScrollBar
 #define Uses_TListBox
 #define Uses_TEvent
@@ -14,6 +15,9 @@
 #define Uses_TDeskTop
 #include <tvision/tv.h>
 #include <vector>
+#include "html_text_view.hpp"
+
+//class HtmlTextView;
 
 class InboxWindow : public TWindow {
 public:
@@ -25,13 +29,16 @@ public:
 private:
     Application& app;
     TListBox* list;
-    TView* currentContentView;
+    HtmlTextView* contentView;
+    TScrollBar* vScrollBar;
+    TScrollBar* hScrollBar;
     TRect contentRect;
 
     std::vector<Folder> mailData;
     const Folder* currentFolder;
 
     void fetchMailData();
+    std::vector<StyledLine> build_email_lines(const MessageHeader& mail, const EmailBodyData& body);
     void updateContent(int index);
     void setFolder(int index);
     void openComposeWindow();

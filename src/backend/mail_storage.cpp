@@ -356,31 +356,66 @@ std::vector<Folder> MailStorage::get_email_headers(const Account& account) noexc
   return res;
 }
 
-std::string MailStorage::get_sent_email_body(const std::string &email, const std::string &id) noexcept {
+EmailBodyData MailStorage::get_sent_email_body(const std::string &email, const std::string &id) noexcept {
     logging::log("mail_storage_get_sent_email_body");
 
+    EmailBodyData result;
+
     sqlite3* db = open_db(email);
-    sqlite3_stmt* stmt;
+    if (!db) {
+        return result;
+    }
+
+    sqlite3_stmt* stmt = nullptr;
     const char* sql = "SELECT Content FROM SentEmails WHERE ID = ?;";
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-      logging::log("Failed to prepare statement: " +(std::string)sqlite3_errmsg(db));
-      return "";
+        logging::log("Failed to prepare statement: " + std::string(sqlite3_errmsg(db)));
+        sqlite3_close(db);
+        return result;
     }
 
     sqlite3_bind_text(stmt, 1, id.c_str(), -1, SQLITE_STATIC);
 
-    std::string res = "";
+    std::string res;
     while (sqlite3_step(stmt) == SQLITE_ROW) {
-      const char* content = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0));
-      res = content;
+        const unsigned char* content = sqlite3_column_text(stmt, 0);
+        if (content) {
+            res = reinterpret_cast<const char*>(content);
+        }
     }
 
     sqlite3_finalize(stmt);
     sqlite3_close(db);
-    return res;
+
+    if (!res.empty()) {
+        result.htmlLines = plain_text_to_styled_lines(res);
+    }
+
+    return result;
 }
 
-std::string MailStorage::get_email_body(const Account& account, const std::string& uid, const std::string& folder_path) noexcept
+std::vector<StyledLine> MailStorage::plain_text_to_styled_lines(const std::string& plainText) {
+    std::vector<StyledLine> lines;
+    std::string normalized = plainText;
+    normalized.erase(std::remove(normalized.begin(), normalized.end(), '\r'), normalized.end());
+
+    std::stringstream ss(normalized);
+    std::string line;
+    while (std::getline(ss, line)) {
+        if (line.empty()) {
+            lines.push_back({});
+        } else {
+            lines.push_back({{{std::move(line), TextStyle::Normal, ""}}});
+        }
+    }
+
+    if (lines.empty()) {
+        lines.push_back({});
+    }
+    return lines;
+}
+
+EmailBodyData MailStorage::get_email_body(const Account& account, const std::string& uid, const std::string& folder_path) noexcept
 {
   logging::log("mail_storage_get_email_body");
 
@@ -404,41 +439,53 @@ std::string MailStorage::get_email_body(const Account& account, const std::strin
     if (messages.empty()) {
       folder->close(false);
       store->disconnect();
-      return "";
+      return EmailBodyData(std::vector<StyledLine>());
     }
 
     auto message = messages.front();
 
-    std::string body = "";
-
     vmime::messageParser mp(message->getParsedMessage());
+    std::string htmlBody;
+    std::string plainBody;
+    bool hasHtml = false;
+    bool hasPlain = false;
 
-		// Enumerate text parts
-		for (size_t i = 0 ; i < mp.getTextPartCount() ; ++i) {
+    for (size_t i = 0; i < mp.getTextPartCount(); ++i) {
+        const vmime::textPart& part = *mp.getTextPartAt(i);
+        const auto subType = part.getType().getSubType();
 
-			const vmime::textPart& part = *mp.getTextPartAt(i);
-
-      if (part.getType().getSubType() == vmime::mediaTypes::TEXT_PLAIN) {
-        const vmime::textPart& tp = dynamic_cast<const vmime::textPart&>(part);
-        vmime::utility::outputStreamStringAdapter textStream(body);
-				tp.getText()->extract(textStream);
-
-        break;
-      }
+        if (subType == vmime::mediaTypes::TEXT_HTML && !hasHtml) {
+            vmime::utility::outputStreamStringAdapter htmlStream(htmlBody);
+            part.getText()->extract(htmlStream);
+            hasHtml = true;
+        } else if (subType == vmime::mediaTypes::TEXT_PLAIN && !hasPlain) {
+            vmime::utility::outputStreamStringAdapter plainStream(plainBody);
+            part.getText()->extract(plainStream);
+            hasPlain = true;
+        }
     }
 
     folder->close(false);
     store->disconnect();
 
-    return body;
+    EmailBodyData result;
+
+    if (hasHtml) {
+        result.htmlLines = HtmlParser::extract_styled_lines(htmlBody);
+    } else if (hasPlain) {
+        result.htmlLines = plain_text_to_styled_lines(plainBody);
+    }
+
+    return result;
+
   }
   catch (vmime::exception& e) {
     logging::log("Error retrieving email body: " +(std::string)e.what());
-    return "";
+    return EmailBodyData(std::vector<StyledLine>());
   }
   catch (std::exception& e) {
     logging::log("General error: " + (std::string)e.what());
-    return "";
+    return EmailBodyData(std::vector<StyledLine>());
   }
 }
 
