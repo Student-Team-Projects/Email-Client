@@ -28,19 +28,8 @@ struct StyledLine {
 class HtmlParser {
 public:
     static std::vector<StyledLine> extract_styled_lines(const std::string& html);
+    static std::vector<StyledLine> plain_text_to_styled_lines(const std::string& plainText);
+    static std::string convert_to_utf8(const std::string& input, const std::string& fromCharset);
     static std::string decode_quoted_printable(const std::string& input);
     static void decode_quoted_printable(MessageHeader &header);
 };
-
-
-// class MessageHeader;
-
-// class HtmlParser {
-// public:
-//     // Function to extract text from HTML content
-//     static std::string extract_text(const std::string& html);
-//     static std::string decode_quoted_printable(const std::string& input);
-//     static void decode_quoted_printable(MessageHeader& header);
-// };
-
-

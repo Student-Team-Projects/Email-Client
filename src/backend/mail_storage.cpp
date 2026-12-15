@@ -1,18 +1,17 @@
 #include "mail_storage.h"
 
-#include "html_parser.h"
-#include "certificate.h"
-#include "app.hpp"
+#include <vmime/vmime.hpp>
 
-#include <iostream>
+#include <algorithm>
+#include <cassert>
 #include <filesystem>
+#include <iostream>
 #include <string>
 #include <vector>
-#include <cassert>
 
-#include <vmime/vmime.hpp>
+#include "app.hpp"
+#include "certificate.h"
 #include "logging/logging.hpp"
-#include "mail_types.h"
 
 std::filesystem::path get_db_path(const std::string &email) noexcept
 {
@@ -159,8 +158,6 @@ std::pair<std::vector<Folder>, bool> fetch_emails(const Account& account) noexce
     // Connect to the IMAP server
     store->connect();
 
-    std::size_t count = 0;
-
     auto root_folder = store->getRootFolder();
     for(auto& folder : root_folder->getFolders(true)) {
       auto flag_no_open = folder->getAttributes().getFlags() & vmime::net::folderAttributes::Flags::FLAG_NO_OPEN;
@@ -182,14 +179,10 @@ std::pair<std::vector<Folder>, bool> fetch_emails(const Account& account) noexce
       auto messages = folder->getMessages(vmime::net::messageSet::byNumber(1, -1));
 
       folder->fetchMessages(messages, vmime::net::fetchAttributes::ENVELOPE | vmime::net::fetchAttributes::UID);
-      vmime::utility::outputStreamAdapter os(std::cout);
 
-      int counter = 0;
       for (const auto& message : messages) {
         try{
-          // Extract header and body content
           auto header = message->getHeader();
-          // auto content = message->getParsedMessage()->getBody()->getContents();
 
           // Extract Subject
           auto subject = header->Subject()->getValue()->generate();
@@ -388,31 +381,10 @@ EmailBodyData MailStorage::get_sent_email_body(const std::string &email, const s
     sqlite3_close(db);
 
     if (!res.empty()) {
-        result.htmlLines = plain_text_to_styled_lines(res);
+        result.htmlLines = HtmlParser::plain_text_to_styled_lines(res);
     }
 
     return result;
-}
-
-std::vector<StyledLine> MailStorage::plain_text_to_styled_lines(const std::string& plainText) {
-    std::vector<StyledLine> lines;
-    std::string normalized = plainText;
-    normalized.erase(std::remove(normalized.begin(), normalized.end(), '\r'), normalized.end());
-
-    std::stringstream ss(normalized);
-    std::string line;
-    while (std::getline(ss, line)) {
-        if (line.empty()) {
-            lines.push_back({});
-        } else {
-            lines.push_back({{{std::move(line), TextStyle::Normal, ""}}});
-        }
-    }
-
-    if (lines.empty()) {
-        lines.push_back({});
-    }
-    return lines;
 }
 
 EmailBodyData MailStorage::get_email_body(const Account& account, const std::string& uid, const std::string& folder_path) noexcept
@@ -453,14 +425,18 @@ EmailBodyData MailStorage::get_email_body(const Account& account, const std::str
     for (size_t i = 0; i < mp.getTextPartCount(); ++i) {
         const vmime::textPart& part = *mp.getTextPartAt(i);
         const auto subType = part.getType().getSubType();
+        const std::string charset = part.getCharset().getName();
+        logging::log("mail_part_charset: " + charset);
 
         if (subType == vmime::mediaTypes::TEXT_HTML && !hasHtml) {
             vmime::utility::outputStreamStringAdapter htmlStream(htmlBody);
             part.getText()->extract(htmlStream);
+            htmlBody = HtmlParser::convert_to_utf8(htmlBody, charset);
             hasHtml = true;
         } else if (subType == vmime::mediaTypes::TEXT_PLAIN && !hasPlain) {
             vmime::utility::outputStreamStringAdapter plainStream(plainBody);
             part.getText()->extract(plainStream);
+            plainBody = HtmlParser::convert_to_utf8(plainBody, charset);
             hasPlain = true;
         }
     }
@@ -473,7 +449,7 @@ EmailBodyData MailStorage::get_email_body(const Account& account, const std::str
     if (hasHtml) {
         result.htmlLines = HtmlParser::extract_styled_lines(htmlBody);
     } else if (hasPlain) {
-        result.htmlLines = plain_text_to_styled_lines(plainBody);
+        result.htmlLines = HtmlParser::plain_text_to_styled_lines(plainBody);
     }
 
     return result;
