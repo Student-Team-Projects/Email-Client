@@ -26,6 +26,12 @@ struct StyledLine {
     std::vector<TextSpan> spans;
 };
 
+struct ListContext {
+    bool ordered = false;
+    int depth = 0; // 0..2
+    int itemIndex = 0;
+};
+
 class HtmlParser {
 public:
     static std::vector<StyledLine> extract_styled_lines(const std::string& html);

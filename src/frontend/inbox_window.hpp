@@ -17,8 +17,6 @@
 #include <vector>
 #include "html_text_view.hpp"
 
-//class HtmlTextView;
-
 class InboxWindow : public TWindow {
 public:
     InboxWindow(const TRect& bounds, Application& app);

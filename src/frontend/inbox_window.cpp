@@ -37,8 +37,6 @@ InboxWindow::InboxWindow(const TRect& bounds, Application& app) :
     TRect listRect = listArea;
     listRect.b.x -= 1;
 
-    //contentRect = TRect(listW + 1, margin, size.x - margin, size.y - bottomMargin);
-
     TScrollBar* scrollBar = new TScrollBar(scrollRect);
     insert(scrollBar);
 
@@ -59,7 +57,6 @@ InboxWindow::InboxWindow(const TRect& bounds, Application& app) :
     insert(new TButton(TRect(btnX, btnY, btnX + btnW, btnY + 2),
                        "New Email", cmNewMail, bfNormal));
 
-    // Prawa część: obszar treści z miejscem na paski przewijania
     contentRect = TRect(listW + 1, margin, size.x - margin, size.y - bottomMargin);
 
     TRect vScrollRect(contentRect.b.x - 1, contentRect.a.y, contentRect.b.x, contentRect.b.y - 1);

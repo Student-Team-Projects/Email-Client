@@ -19,13 +19,7 @@
 
 namespace {
 
-constexpr int kMaxListDepth = 3; // 0, 1, 2 -> łącznie do 3 poziomów zagnieżdżenia
-
-struct ListContext {
-    bool ordered = false;
-    int depth = 0; // 0..2
-    int itemIndex = 0;
-};
+constexpr int kMaxListDepth = 3;
 
 std::string to_lower(const xmlChar* str) {
     if (!str) return "";
@@ -212,7 +206,7 @@ std::string build_list_prefix(const ListContext& ctx) {
     std::string indent;
     indent.reserve(static_cast<size_t>(indentCount) * 2);
     for (int i = 0; i < indentCount; ++i) {
-        indent += "\xC2\xA0"; // U+00A0 - nie jest usuwane jako spacja zawijania
+        indent += "\xC2\xA0";
     }
 
     if (!ctx.ordered) {
