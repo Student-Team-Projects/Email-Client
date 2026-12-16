@@ -151,6 +151,19 @@ else()
 endif()
 
 
+# VMime as a target for the new modules (the old code uses the deferred
+# variables above). SYSTEM: warnings in VMime's headers are not ours, and
+# would fail -DEC_WERROR=ON builds.
+add_library(ec_vmime INTERFACE)
+if(NOT EXTERNAL_VMIME)
+  target_include_directories(ec_vmime SYSTEM INTERFACE ${VMIME_INSTALL_DIR}/include)
+  target_link_directories(ec_vmime INTERFACE ${VMIME_INSTALL_DIR}/lib)
+  target_link_libraries(ec_vmime INTERFACE -lvmime)
+else()
+  target_include_directories(ec_vmime SYSTEM INTERFACE ${vmime_INCLUDE_DIRS})
+  target_link_libraries(ec_vmime INTERFACE -lvmime ${VMIME_LIBRARIES})
+endif()
+
 # == END FETCH LIBRARIES ===============================================
 
 # Sanitizers apply to everything defined below (our code and GoogleTest), not to
@@ -174,6 +187,8 @@ target_compile_options(ec_warnings INTERFACE
 add_subdirectory(src/core)
 add_subdirectory(src/logging)
 add_subdirectory(src/storage)
+add_subdirectory(src/net)
+add_subdirectory(src/sync)
 
 # All sources except main.cpp go into a static library, so the tests can link
 # against the same code as the email_client executable

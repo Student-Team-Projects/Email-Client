@@ -139,6 +139,8 @@ does not build. So far:
 | `ec_core` | `src/core/` | `Result`/`Error`, shared types, `Paths` | the standard library only |
 | `ec_logging` | `src/logging/` | `ec::log` | `ec_core` |
 | `ec_storage` | `src/storage/` | SQLite wrappers, schema migrations, `AccountStore`, `MailRepository` | `ec_core`, `ec_logging`, SQLite (private) |
+| `ec_net` | `src/net/` | `ImapSession` (IMAP over TLS: folders, UIDs and flags, envelopes) | `ec_core`, `ec_logging`, VMime (private) |
+| `ec_sync` | `src/sync/` | `MailSync`: incremental sync from `ImapSession` into `MailRepository` | `ec_core`, `ec_net`, `ec_storage`, `ec_logging` |
 
 The old code (`src/backend/`, `src/app.cpp`, `src/frontend/`) is still in
 `email_client_core` until it is replaced. The HTML parser
@@ -167,6 +169,24 @@ readable only by its owner) and the mail cache live in one SQLite database,
 connection (`Database`) and the repositories using it belong to one thread;
 each thread opens its own connection (the file is in WAL mode, so the UI can
 read while a worker writes). Tests use `Database::open_in_memory()`.
+
+#### Sync
+
+`ec::sync::MailSync` fills the database from the server
+(`src/sync/mail_sync.hpp`). Given an `ImapSession` (`ec::net::connect_imap`)
+and a `MailRepository`, `sync_account` makes the folder list follow the
+server's, and in each folder transfers only what changed since the last sync:
+envelopes of new messages (newest first, in batches of `SyncOptions::batch_size`,
+each its own transaction), UIDs of deleted ones and changed `\Seen` flags. A
+changed UIDVALIDITY drops the folder's cache and fetches it again. Message
+bodies are not fetched by the sync. The app does not use the new database
+yet: the old `src/backend/mail_storage.cpp` still serves the UI.
+
+`ImapSession` hides VMime, so the sync is unit-tested with a fake server
+(`tests/sync/mail_sync_test.cpp`). The real one is covered by integration
+tests against the dev server (`tests/net/imap_session_integration_test.cpp`):
+start it with `dev/mail-server.sh up`, then run `ctest -L integration`;
+without the server these tests are skipped.
 
 ### Releases and notifications
 
