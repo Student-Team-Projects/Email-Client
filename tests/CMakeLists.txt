@@ -21,6 +21,7 @@ add_executable(email_client_tests
   core/paths_test.cpp
   logging/log_test.cpp
   net/imap_session_integration_test.cpp
+  service/mail_service_test.cpp
   storage/account_store_test.cpp
   storage/mail_database_test.cpp
   storage/mail_repository_test.cpp
@@ -36,6 +37,7 @@ target_link_libraries(email_client_tests PRIVATE
   ec_core
   ec_logging
   ec_net
+  ec_service
   ec_storage
   ec_sync
   ec_vmime

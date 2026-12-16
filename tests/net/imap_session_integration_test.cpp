@@ -4,6 +4,7 @@
 //   dev/mail-server.sh up
 //   ctest --test-dir build/tests -L integration --output-on-failure
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <gmock/gmock.h>
@@ -17,6 +18,7 @@
 
 #include "net/imap_session.hpp"
 #include "net/vmime_support.hpp"
+#include "service/mail_service.hpp"
 #include "storage/account_store.hpp"
 #include "support/test_database.hpp"
 #include "sync/mail_sync.hpp"
@@ -165,6 +167,52 @@ TEST_F(ImapSessionIntegrationTest, FetchSkipsUidsNoLongerOnTheServer) {
     ASSERT_TRUE(headers) << headers.error().message;
     ASSERT_EQ(headers->size(), 1u);
     EXPECT_EQ((*headers)[0].uid, header->uid);
+}
+
+TEST_F(ImapSessionIntegrationTest, FetchBodyReturnsTheText) {
+    const auto subject = unique_subject();
+    send_to_alice(subject);
+    auto header = find_in_inbox(subject);
+    ASSERT_TRUE(header);
+
+    auto body = imap->fetch_body(header->uid);
+
+    ASSERT_TRUE(body) << body.error().message;
+    ASSERT_TRUE(body->has_value());
+    EXPECT_THAT((*body)->text, ::testing::HasSubstr("Hello!"));
+    EXPECT_EQ((*body)->html, std::nullopt);
+}
+
+TEST_F(ImapSessionIntegrationTest, FetchBodyOfAMissingMessageIsEmpty) {
+    ASSERT_TRUE(imap->open_folder(FolderPath{"INBOX"}));
+
+    auto body = imap->fetch_body(Uid{4'000'000'000});
+
+    ASSERT_TRUE(body) << body.error().message;
+    EXPECT_FALSE(body->has_value());
+}
+
+TEST_F(ImapSessionIntegrationTest, MailServiceShowsADeliveredMessageWithItsBody) {
+    const auto subject = unique_subject();
+    send_to_alice(subject);
+    ASSERT_TRUE(find_in_inbox(subject));
+    service::MailService mail(test::migrated_database(),
+                              [](const Account& account) { return connect_imap(account, dev_env); });
+    ASSERT_TRUE(mail.use_account(alice()));
+
+    auto report = mail.sync();
+
+    ASSERT_TRUE(report) << report.error().message;
+    auto folders = mail.folders();
+    ASSERT_TRUE(folders);
+    ASSERT_FALSE(folders->empty());
+    auto headers = mail.headers((*folders)[0].id);
+    ASSERT_TRUE(headers);
+    auto it = std::ranges::find(*headers, subject, &MessageHeader::subject);
+    ASSERT_NE(it, headers->end());
+    auto body = mail.body(*it);
+    ASSERT_TRUE(body) << body.error().message;
+    EXPECT_THAT(body->text, ::testing::HasSubstr("Hello!"));
 }
 
 TEST_F(ImapSessionIntegrationTest, MailSyncStoresTheServersMessages) {

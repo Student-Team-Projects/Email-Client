@@ -222,7 +222,63 @@ public:
         }
     }
 
+    Result<std::optional<MessageBody>> fetch_body(Uid uid) override {
+        if (!folder_) return fail(ErrorKind::InvalidInput, "no folder is open");
+        try {
+            const vmime::net::message::uid wanted(static_cast<unsigned long>(uid.value));
+            auto messages = folder_->getMessages(vmime::net::messageSet::byUID(wanted));
+            folder_->fetchMessages(messages, vmime::net::fetchAttributes::UID);
+            if (messages.empty()) return std::optional<MessageBody>{};
+
+            MessageBody body;
+            bool has_text = false;
+            const vmime::messageParser parser(messages.front()->getParsedMessage());
+            for (std::size_t i = 0; i < parser.getTextPartCount(); ++i) {
+                const auto& part = *parser.getTextPartAt(i);
+                const auto subtype = part.getType().getSubType();
+                if (subtype == vmime::mediaTypes::TEXT_HTML && !body.html) {
+                    body.html = to_utf8(part);
+                } else if (subtype == vmime::mediaTypes::TEXT_PLAIN && !has_text) {
+                    body.text = to_utf8(part);
+                    has_text = true;
+                }
+            }
+            return std::optional<MessageBody>{std::move(body)};
+        } catch (const vmime::exceptions::message_not_found&) {
+            return std::optional<MessageBody>{};
+        } catch (const vmime::exceptions::unfetched_object&) {
+            // Deleted on the server since it was listed
+            return std::optional<MessageBody>{};
+        } catch (const std::exception& e) {
+            return std::unexpected(detail::to_error(
+                e, std::format("fetching message {} from {}", uid.value, folder_path())));
+        }
+    }
+
 private:
+    // The decoded text of a part (quoted-printable, base64...) in UTF-8.
+    // Invalid bytes become replacement characters rather than failing the
+    // whole message.
+    static std::string to_utf8(const vmime::textPart& part) {
+        std::string raw;
+        vmime::utility::outputStreamStringAdapter out(raw);
+        part.getText()->extract(out);
+        out.flush();
+        if (part.getCharset() == utf8) return raw;
+        std::string converted;
+        vmime::charsetConverterOptions options;
+        options.silentlyReplaceInvalidSequences = true;
+        try {
+            vmime::charset::convert(raw, converted, part.getCharset(), utf8, options);
+        } catch (const vmime::exception& e) {
+            // An unknown charset: show the bytes as they are rather than nothing
+            log::warn("net: cannot convert {} to UTF-8: {}", part.getCharset().getName(),
+                      e.what());
+            return raw;
+        }
+        return converted;
+    }
+
     void close_folder() {
         if (folder_ && folder_->isOpen()) folder_->close(false);  // false: do not expunge
         folder_.reset();

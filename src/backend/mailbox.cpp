@@ -11,7 +11,6 @@
 #include "account.h"
 #include "html_parser.h"
 #include "certificate.h"
-#include "mail_storage.h"
 #include "logging/logging.hpp"
 
 Mailbox::Mailbox(Account account)
@@ -44,8 +43,6 @@ bool Mailbox::send(const MessageToSend &message) noexcept
     transport->connect();
     transport->send(mb.construct());
     transport->disconnect();
-
-    MailStorage::save_sent_email(message, account.username);
     return true;
   }
   catch (vmime::exception& e) {
@@ -56,22 +53,4 @@ bool Mailbox::send(const MessageToSend &message) noexcept
     logging::log("General error: " + (std::string)e.what());
     return false;
   }
-}
-
-void Mailbox::synchronize() noexcept
-{
-  logging::log("mailbox_synchronize");
-  MailStorage::synchronize(account);
-}
-
-std::vector<Folder> Mailbox::get_email_headers() noexcept
-{
-  logging::log("mailbbox_get_email_headers");
-  return MailStorage::get_email_headers(account);
-}
-
-EmailBodyData Mailbox::get_email_body(const std::string &uid, const std::string& folder_path) noexcept
-{
-  logging::log("mailbox_get_email_body: uid "+uid+", path: "+folder_path);
-  return MailStorage::get_email_body(account, uid, folder_path);
 }

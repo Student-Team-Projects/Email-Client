@@ -189,6 +189,7 @@ add_subdirectory(src/logging)
 add_subdirectory(src/storage)
 add_subdirectory(src/net)
 add_subdirectory(src/sync)
+add_subdirectory(src/service)
 
 # All sources except main.cpp go into a static library, so the tests can link
 # against the same code as the email_client executable
@@ -215,7 +216,7 @@ add_subdirectory(src/frontend)
 # Dependencies are PUBLIC, so everything linking email_client_core (the executable
 # and the tests) gets their headers and libraries too
 list(REMOVE_ITEM _deferred_link_libraries PRIVATE)
-target_link_libraries(email_client_core PUBLIC ${_deferred_link_libraries} ec_core ec_logging PkgConfig::LIBSECRET)
+target_link_libraries(email_client_core PUBLIC ${_deferred_link_libraries} ec_core ec_logging ec_service PkgConfig::LIBSECRET)
 target_link_directories(email_client_core PUBLIC ${_deferred_link_directories})
 
 # Define the email_client executable

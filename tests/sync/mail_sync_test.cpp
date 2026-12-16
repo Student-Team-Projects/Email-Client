@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "storage/account_store.hpp"
+#include "support/fake_imap.hpp"
 #include "support/test_database.hpp"
 
 namespace ec::sync {
@@ -33,96 +34,7 @@ MessageHeader message(std::uint32_t uid, bool seen = false) {
     };
 }
 
-// An IMAP server in memory, recording what the sync asked for
-class FakeImap : public net::ImapSession {
-public:
-    struct Folder {
-        net::RemoteFolder info;
-        UidValidity uid_validity{1};
-        std::map<std::uint32_t, MessageHeader> messages;
-        std::optional<Error> open_error;
-    };
-
-    Folder& add_folder(std::string path, SpecialUse use = SpecialUse::None,
-                       bool selectable = true) {
-        auto name = path.substr(path.rfind('/') + 1);
-        folders.push_back(Folder{.info = {.path = {std::move(path)},
-                                          .display_name = std::move(name),
-                                          .special_use = use,
-                                          .selectable = selectable},
-                                 .uid_validity = UidValidity{1},
-                                 .messages = {},
-                                 .open_error = std::nullopt});
-        return folders.back();
-    }
-
-    Folder& folder(const std::string& path) {
-        auto it = std::ranges::find(folders, path, [](const Folder& f) { return f.info.path.value; });
-        if (it == folders.end()) throw std::runtime_error("no folder " + path);
-        return *it;
-    }
-
-    void put(const std::string& path, MessageHeader header) {
-        folder(path).messages[header.uid.value] = std::move(header);
-    }
-
-    Result<std::vector<net::RemoteFolder>> list_folders() override {
-        if (list_error) return std::unexpected(*list_error);
-        std::vector<net::RemoteFolder> result;
-        for (const auto& f : folders) result.push_back(f.info);
-        return result;
-    }
-
-    Result<net::FolderStatus> open_folder(const FolderPath& path) override {
-        open_ = nullptr;
-        auto it = std::ranges::find(folders, path, [](const Folder& f) { return f.info.path; });
-        if (it == folders.end()) return fail(ErrorKind::NotFound, "no folder " + path.value);
-        if (it->open_error) return std::unexpected(*it->open_error);
-        open_ = &*it;
-        net::FolderStatus status{.uid_validity = it->uid_validity,
-                                 .uid_next = Uid{1},
-                                 .message_count = it->messages.size()};
-        if (!it->messages.empty()) status.uid_next = Uid{it->messages.rbegin()->first + 1};
-        return status;
-    }
-
-    Result<std::vector<net::MessageFlags>> list_messages() override {
-        if (open_ == nullptr) return fail(ErrorKind::InvalidInput, "no folder is open");
-        std::vector<net::MessageFlags> result;
-        for (const auto& [uid, header] : open_->messages) {
-            result.push_back({.uid = Uid{uid}, .seen = header.seen});
-        }
-        return result;
-    }
-
-    Result<std::vector<MessageHeader>> fetch_headers(std::span<const Uid> uids) override {
-        if (open_ == nullptr) return fail(ErrorKind::InvalidInput, "no folder is open");
-        std::vector<std::uint32_t> asked;
-        for (Uid uid : uids) asked.push_back(uid.value);
-        fetches.push_back(asked);
-        if (fail_fetch_number && fetches.size() == *fail_fetch_number) {
-            return fail(ErrorKind::Network, "connection lost");
-        }
-        std::vector<MessageHeader> result;
-        for (Uid uid : uids) {
-            if (auto it = open_->messages.find(uid.value); it != open_->messages.end()) {
-                result.push_back(it->second);
-            }
-        }
-        std::ranges::sort(result, {}, &MessageHeader::uid);
-        return result;
-    }
-
-    std::vector<Folder> folders;
-    std::optional<Error> list_error;
-    // fetch_headers fails on this call (1 = the first one)
-    std::optional<std::size_t> fail_fetch_number;
-    // UIDs asked for by each fetch_headers call
-    std::vector<std::vector<std::uint32_t>> fetches;
-
-private:
-    Folder* open_ = nullptr;
-};
+using test::FakeImap;
 
 class MailSyncTest : public ::testing::Test {
 protected:

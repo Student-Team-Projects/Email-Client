@@ -141,6 +141,7 @@ does not build. So far:
 | `ec_storage` | `src/storage/` | SQLite wrappers, schema migrations, `AccountStore`, `MailRepository` | `ec_core`, `ec_logging`, SQLite (private) |
 | `ec_net` | `src/net/` | `ImapSession` (IMAP over TLS: folders, UIDs and flags, envelopes) | `ec_core`, `ec_logging`, VMime (private) |
 | `ec_sync` | `src/sync/` | `MailSync`: incremental sync from `ImapSession` into `MailRepository` | `ec_core`, `ec_net`, `ec_storage`, `ec_logging` |
+| `ec_service` | `src/service/` | `MailService`: the account in use, sync, cached folders, headers and bodies, one kept IMAP connection | `ec_core`, `ec_net`, `ec_storage`, `ec_sync`, `ec_logging` |
 
 The old code (`src/backend/`, `src/app.cpp`, `src/frontend/`) is still in
 `email_client_core` until it is replaced. The HTML parser
@@ -160,8 +161,8 @@ The old code (`src/backend/`, `src/app.cpp`, `src/frontend/`) is still in
 
 #### Storage
 
-The accounts (with their passwords, for now in plain text; the file is
-readable only by its owner) and the mail cache live in one SQLite database,
+The accounts (without passwords: those are in the system keyring) and the
+mail cache live in one SQLite database (readable only by its owner),
 `$XDG_DATA_HOME/email_client/mail.db`, opened with
 `ec::storage::open_mail_database`. The schema is versioned with
 `PRAGMA user_version`: a change to it is a new entry in
@@ -179,8 +180,15 @@ server's, and in each folder transfers only what changed since the last sync:
 envelopes of new messages (newest first, in batches of `SyncOptions::batch_size`,
 each its own transaction), UIDs of deleted ones and changed `\Seen` flags. A
 changed UIDVALIDITY drops the folder's cache and fetches it again. Message
-bodies are not fetched by the sync. The app does not use the new database
-yet: the old `src/backend/mail_storage.cpp` still serves the UI.
+bodies are not fetched by the sync.
+
+The app reaches all of this through `ec::service::MailService`
+(`src/service/mail_service.hpp`): `src/app.cpp` gives it the account in use
+(the password comes from the keyring and stays in memory), syncs on login,
+and reads the folders and headers from the cache. A message body is
+downloaded the first time it is opened, cached in the raw form (text and
+HTML) and parsed for display by `HtmlParser` each time. The service keeps one
+IMAP connection and opens it again if the server closed it.
 
 `ImapSession` hides VMime, so the sync is unit-tested with a fake server
 (`tests/sync/mail_sync_test.cpp`). The real one is covered by integration

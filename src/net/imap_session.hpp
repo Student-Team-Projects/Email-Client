@@ -63,6 +63,13 @@ public:
     // MessageHeader::id and ::folder are left empty. UIDs no longer on the
     // server (deleted in the meantime) are skipped, not an error.
     virtual Result<std::vector<MessageHeader>> fetch_headers(std::span<const Uid> uids) = 0;
+
+    // The text of a message of the open folder: its first text/plain part as
+    // `text` and its first text/html part as `html`, both converted to UTF-8
+    // and not parsed any further (displaying them is up to the caller).
+    // std::nullopt if the message is no longer on the server. The folder is
+    // open read-only, so this does not mark the message \Seen.
+    virtual Result<std::optional<MessageBody>> fetch_body(Uid uid) = 0;
 };
 
 // Connects to account.imap_url and logs in with account.email and
