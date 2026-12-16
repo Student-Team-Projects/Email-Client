@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <optional>
@@ -76,6 +77,11 @@ void send_to_alice(const std::string& subject) {
 class ImapSessionIntegrationTest : public ::testing::Test {
 protected:
     void SetUp() override {
+        // dev/mail-server.sh up creates the CA; without it the server was never started here
+        if (!std::filesystem::exists(ca_file)) {
+            GTEST_SKIP() << "the dev mail server was never started (dev/mail-server.sh up): no "
+                         << ca_file;
+        }
         auto session = connect_imap(alice(), dev_env);
         if (!session && session.error().kind == ErrorKind::Network) {
             GTEST_SKIP() << "the dev mail server is not running (dev/mail-server.sh up): "
