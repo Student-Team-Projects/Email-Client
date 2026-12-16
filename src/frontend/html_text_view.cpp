@@ -1,6 +1,9 @@
 #include "html_text_view.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -13,7 +16,95 @@ struct TextToken {
     bool isSpace = false;
     TextStyle style = TextStyle::Normal;
     std::string customColor;
+    std::string customBgColor;
 };
+
+std::string to_lower_trim(std::string s) {
+    const auto first = s.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return "";
+    const auto last = s.find_last_not_of(" \t\r\n");
+    s = s.substr(first, last - first + 1);
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+int clamp_byte(int v) {
+    if (v < 0) return 0;
+    if (v > 255) return 255;
+    return v;
+}
+
+TColorRGB map_fore_color(TColorRGB c) {
+    if (c.r == 0 && c.g == 0 && c.b == 0) {
+        return TColorRGB(255, 255, 255);
+    }
+    return c;
+}
+
+std::optional<TColorRGB> parse_rgb_color(const std::string& raw) {
+    const std::string c = to_lower_trim(raw);
+    if (c.empty()) return std::nullopt;
+
+    if (c[0] == '#') {
+        try {
+            if (c.size() == 7) {
+                const int r = std::stoi(c.substr(1, 2), nullptr, 16);
+                const int g = std::stoi(c.substr(3, 2), nullptr, 16);
+                const int b = std::stoi(c.substr(5, 2), nullptr, 16);
+                return TColorRGB(clamp_byte(r), clamp_byte(g), clamp_byte(b));
+            }
+            if (c.size() == 4) {
+                const int r = std::stoi(std::string(2, c[1]), nullptr, 16);
+                const int g = std::stoi(std::string(2, c[2]), nullptr, 16);
+                const int b = std::stoi(std::string(2, c[3]), nullptr, 16);
+                return TColorRGB(clamp_byte(r), clamp_byte(g), clamp_byte(b));
+            }
+        } catch (...) {
+            return std::nullopt;
+        }
+        return std::nullopt;
+    }
+
+    if (c.rfind("rgb(", 0) == 0 && c.back() == ')') {
+        const std::string inside = c.substr(4, c.size() - 5);
+        int vals[3] = {0, 0, 0};
+        size_t start = 0;
+        for (int idx = 0; idx < 3; ++idx) {
+            if (start >= inside.size()) return std::nullopt;
+            const size_t comma = inside.find(',', start);
+            const std::string part = to_lower_trim(
+                comma == std::string::npos ? inside.substr(start) : inside.substr(start, comma - start)
+            );
+            try {
+                vals[idx] = clamp_byte(std::stoi(part));
+            } catch (...) {
+                return std::nullopt;
+            }
+            if (comma == std::string::npos) {
+                if (idx != 2) return std::nullopt;
+                break;
+            }
+            start = comma + 1;
+        }
+        return TColorRGB(vals[0], vals[1], vals[2]);
+    }
+
+    if (c == "black" || c == "czarny") return TColorRGB(0, 0, 0);
+    if (c == "white" || c == "biały" || c == "bialy") return TColorRGB(255, 255, 255);
+    if (c == "red" || c == "czerwony") return TColorRGB(255, 0, 0);
+    if (c == "green" || c == "zielony" || c == "lime") return TColorRGB(0, 255, 0);
+    if (c == "blue" || c == "niebieski") return TColorRGB(0, 0, 255);
+    if (c == "yellow" || c == "żółty" || c == "zolty") return TColorRGB(255, 255, 0);
+    if (c == "cyan" || c == "aqua") return TColorRGB(0, 255, 255);
+    if (c == "magenta" || c == "fuchsia" || c == "fioletowy") return TColorRGB(255, 0, 255);
+    if (c == "purple" || c == "violet") return TColorRGB(160, 32, 240);
+    if (c == "pink" || c == "różowy" || c == "rozowy") return TColorRGB(255, 192, 203);
+    if (c == "orange" || c == "pomarańczowy" || c == "pomaranczowy") return TColorRGB(255, 165, 0);
+    if (c == "gray" || c == "grey" || c == "szary") return TColorRGB(128, 128, 128);
+
+    return std::nullopt;
+}
 
 size_t utf8_char_bytes(unsigned char lead) {
     if ((lead & 0x80u) == 0u) return 1;
@@ -128,7 +219,8 @@ std::vector<TextToken> tokenize_span(const TextSpan& span) {
             cols,
             spaceToken,
             span.style,
-            span.customColor
+            span.customColor,
+            span.customBgColor
         });
         pos = end;
     }
@@ -137,12 +229,15 @@ std::vector<TextToken> tokenize_span(const TextSpan& span) {
 }
 
 void append_wrapped_span(std::vector<TextSpan>& target, const std::string& chunk,
-                         TextStyle style, const std::string& color) {
+                         TextStyle style, const std::string& fgColor, const std::string& bgColor) {
     if (chunk.empty()) return;
-    if (!target.empty() && target.back().style == style && target.back().customColor == color) {
+    if (!target.empty() &&
+        target.back().style == style &&
+        target.back().customColor == fgColor &&
+        target.back().customBgColor == bgColor) {
         target.back().text += chunk;
     } else {
-        target.push_back({chunk, style, color});
+        target.push_back({chunk, style, fgColor, bgColor});
     }
 }
 
@@ -196,29 +291,39 @@ void append_long_word_wrapped(const TextToken& tok, int maxWidth,
             currentWrappedSpans,
             text.substr(chunkStart, chunkEnd - chunkStart),
             tok.style,
-            tok.customColor
+            tok.customColor,
+            tok.customBgColor
         );
         currentLineWidth += chunkCols;
         pos = chunkEnd;
     }
 }
 
+TColorAttr apply_span_colors(const TextSpan& span, TColorAttr baseAttr) {
+    TColorAttr attr = baseAttr;
+
+    if (!span.customColor.empty()) {
+        if (const auto fg = parse_rgb_color(span.customColor)) {
+            setFore(attr, map_fore_color(*fg));
+        }
+    }
+
+    if (!span.customBgColor.empty()) {
+        if (const auto bg = parse_rgb_color(span.customBgColor)) {
+            setBack(attr, *bg);
+        }
+    }
+
+    return attr;
+}
+
 } // namespace
 
 TColorAttr HtmlTextView::resolveForeColor(const std::string& hexColor, TColorAttr defaultAttr) const {
-    if (hexColor.empty()) return defaultAttr;
-    if (hexColor[0] == '#' && hexColor.length() == 7) {
-        try {
-            int r = std::stoi(hexColor.substr(1, 2), nullptr, 16);
-            int g = std::stoi(hexColor.substr(3, 2), nullptr, 16);
-            int b = std::stoi(hexColor.substr(5, 2), nullptr, 16);
-
-            TColorAttr attr = defaultAttr;
-            setFore(attr, TColorRGB(r, g, b));
-            return attr;
-        } catch (...) {
-            return defaultAttr;
-        }
+    if (const auto fg = parse_rgb_color(hexColor)) {
+        TColorAttr attr = defaultAttr;
+        setFore(attr, map_fore_color(*fg));
+        return attr;
     }
     return defaultAttr;
 }
@@ -250,7 +355,8 @@ void HtmlTextView::reflowLines() {
                         currentLineWidth = 0;
                         continue;
                     }
-                    append_wrapped_span(currentWrappedSpans, tok.text, tok.style, tok.customColor);
+                    append_wrapped_span(currentWrappedSpans, tok.text, tok.style,
+                                        tok.customColor, tok.customBgColor);
                     currentLineWidth += tok.cols;
                     continue;
                 }
@@ -268,7 +374,8 @@ void HtmlTextView::reflowLines() {
                     }
                 }
 
-                append_wrapped_span(currentWrappedSpans, tok.text, tok.style, tok.customColor);
+                append_wrapped_span(currentWrappedSpans, tok.text, tok.style,
+                                    tok.customColor, tok.customBgColor);
                 currentLineWidth += tok.cols;
             }
         }
@@ -315,11 +422,7 @@ void HtmlTextView::draw() {
             for (const auto& span : spanList) {
                 if (currentX >= size.x) break;
 
-                TColorAttr attr = defaultAttr;
-
-                if (!span.customColor.empty()) {
-                    attr = resolveForeColor(span.customColor, defaultAttr);
-                }
+                TColorAttr attr = apply_span_colors(span, defaultAttr);
 
                 switch (span.style) {
                     case TextStyle::Header:

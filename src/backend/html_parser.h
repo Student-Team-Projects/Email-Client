@@ -19,6 +19,7 @@ struct TextSpan {
     std::string text;
     TextStyle style = TextStyle::Normal;
     std::string customColor = "";
+    std::string customBgColor = "";
 };
 
 struct StyledLine {

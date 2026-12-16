@@ -39,6 +39,16 @@ std::string trim_whitespace(std::string s) {
     return s.substr(first, last - first + 1);
 }
 
+std::string normalize_color_value(std::string val) {
+    val = trim_whitespace(std::move(val));
+    if (val.empty()) return "";
+    // Obsługa ewentualnego !important na końcu deklaracji CSS
+    static const std::regex importantRe(R"(\s*!important\s*$)", std::regex_constants::icase);
+    val = std::regex_replace(val, importantRe, "");
+    val = trim_whitespace(std::move(val));
+    return to_lower_ascii(std::move(val));
+}
+
 std::string get_attribute(xmlNode* node, const char* attrName) {
     if (!node || !attrName) return "";
     xmlChar* attr = xmlGetProp(node, reinterpret_cast<const xmlChar*>(attrName));
@@ -48,16 +58,60 @@ std::string get_attribute(xmlNode* node, const char* attrName) {
     return val;
 }
 
-std::string extract_color_from_style(xmlNode* node) {
-    std::string styleAttr = get_attribute(node, "style");
-    if (styleAttr.empty()) return "";
-
-    static const std::regex colorRegex(R"((?:^|[;\s])color\s*:\s*([^;]+))",
-                                     std::regex_constants::icase);
-    std::smatch match;
-    if (std::regex_search(styleAttr, match, colorRegex) && match.size() > 1) {
-        return trim_whitespace(match[1].str());
+// Wyciąga kolor pierwszego planu (nie dopasowując "background-color")
+std::string extract_fore_color(xmlNode* node) {
+    const std::string styleAttr = get_attribute(node, "style");
+    if (!styleAttr.empty()) {
+        // (?<![a-zA-Z-])color\s*: nie zadziała w std::regex (brak lookbehind),
+        // więc dzielimy deklaracje po ';' i sprawdzamy dokładną nazwę właściwości.
+        std::stringstream ss(styleAttr);
+        std::string decl;
+        while (std::getline(ss, decl, ';')) {
+            const auto colonPos = decl.find(':');
+            if (colonPos == std::string::npos) continue;
+            std::string prop = to_lower_ascii(trim_whitespace(decl.substr(0, colonPos)));
+            if (prop == "color") {
+                std::string col = normalize_color_value(decl.substr(colonPos + 1));
+                if (!col.empty()) return col;
+            }
+        }
     }
+
+    const std::string colorAttr = normalize_color_value(get_attribute(node, "color"));
+    if (!colorAttr.empty()) return colorAttr;
+
+    return "";
+}
+
+// Wyciąga kolor tła z background-color, background lub bgcolor
+std::string extract_bg_color(xmlNode* node) {
+    const std::string styleAttr = get_attribute(node, "style");
+    if (!styleAttr.empty()) {
+        std::stringstream ss(styleAttr);
+        std::string decl;
+        while (std::getline(ss, decl, ';')) {
+            const auto colonPos = decl.find(':');
+            if (colonPos == std::string::npos) continue;
+            std::string prop = to_lower_ascii(trim_whitespace(decl.substr(0, colonPos)));
+            if (prop == "background-color" || prop == "background") {
+                std::string rawVal = normalize_color_value(decl.substr(colonPos + 1));
+                if (rawVal.empty() || rawVal == "none" || rawVal == "transparent") continue;
+                // Jeśli w `background` podano kilka tokenów (np. "#ffccff url(...)"), weź pierwszy sensowny kolor
+                std::istringstream tokens(rawVal);
+                std::string tok;
+                while (tokens >> tok) {
+                    if (tok.front() == '#' || tok.rfind("rgb", 0) == 0 ||
+                        std::all_of(tok.begin(), tok.end(), [](unsigned char c) { return std::isalpha(c); })) {
+                        return tok;
+                    }
+                }
+            }
+        }
+    }
+
+    const std::string bgAttr = normalize_color_value(get_attribute(node, "bgcolor"));
+    if (!bgAttr.empty()) return bgAttr;
+
     return "";
 }
 
@@ -112,23 +166,33 @@ void append_blank_line_if_needed(std::vector<StyledLine>& lines) {
 }
 
 void append_span(std::vector<StyledLine>& lines, const std::string& text,
-                 TextStyle style, const std::string& color) {
+                 TextStyle style, const std::string& fgColor, const std::string& bgColor) {
     if (text.empty()) return;
     ensure_line_exists(lines);
     auto& spans = lines.back().spans;
-    if (!spans.empty() && spans.back().style == style && spans.back().customColor == color) {
+    if (!spans.empty() &&
+        spans.back().style == style &&
+        spans.back().customColor == fgColor &&
+        spans.back().customBgColor == bgColor) {
         spans.back().text += text;
     } else {
-        spans.push_back({text, style, color});
+        spans.push_back({text, style, fgColor, bgColor});
     }
 }
 
 void parse_node_recursive(xmlNode* node, std::vector<StyledLine>& lines,
-                          TextStyle currentStyle, const std::string& inheritedColor) {
+                          TextStyle currentStyle,
+                          const std::string& inheritedFgColor,
+                          const std::string& inheritedBgColor) {
     for (xmlNode* current = node; current != nullptr; current = current->next) {
-        std::string nodeColor = extract_color_from_style(current);
-        if (nodeColor.empty()) {
-            nodeColor = inheritedColor;
+        std::string nodeFg = extract_fore_color(current);
+        if (nodeFg.empty()) {
+            nodeFg = inheritedFgColor;
+        }
+
+        std::string nodeBg = extract_bg_color(current);
+        if (nodeBg.empty()) {
+            nodeBg = inheritedBgColor;
         }
 
         if (current->type == XML_TEXT_NODE) {
@@ -138,7 +202,7 @@ void parse_node_recursive(xmlNode* node, std::vector<StyledLine>& lines,
             bool prevSpace = !lines.empty() && ends_with_space(lines.back());
 
             std::string cleaned = normalize_html_text(raw, lineStartsEmpty, prevSpace);
-            append_span(lines, cleaned, currentStyle, nodeColor);
+            append_span(lines, cleaned, currentStyle, nodeFg, nodeBg);
             continue;
         }
 
@@ -157,49 +221,51 @@ void parse_node_recursive(xmlNode* node, std::vector<StyledLine>& lines,
 
         if (tag == "hr") {
             append_blank_line_if_needed(lines);
-            lines.push_back({{{"----------------------------------------", TextStyle::Quote, nodeColor}}});
+            lines.push_back({{{"----------------------------------------", TextStyle::Quote, nodeFg, nodeBg}}});
             lines.push_back({});
             continue;
         }
 
         if (tag == "p" || tag == "div" || tag == "tr" || tag == "section" || tag == "article") {
             append_blank_line_if_needed(lines);
-            parse_node_recursive(current->children, lines, currentStyle, nodeColor);
+            parse_node_recursive(current->children, lines, currentStyle, nodeFg, nodeBg);
             append_blank_line_if_needed(lines);
             continue;
         }
 
         if (tag == "blockquote") {
             append_blank_line_if_needed(lines);
-            parse_node_recursive(current->children, lines, TextStyle::Quote, nodeColor);
+            parse_node_recursive(current->children, lines, TextStyle::Quote, nodeFg, nodeBg);
             append_blank_line_if_needed(lines);
             continue;
         }
 
         if (tag == "h1" || tag == "h2" || tag == "h3" || tag == "h4" || tag == "h5" || tag == "h6") {
             append_blank_line_if_needed(lines);
-            parse_node_recursive(current->children, lines, TextStyle::Header, nodeColor);
+            parse_node_recursive(current->children, lines, TextStyle::Header, nodeFg, nodeBg);
             append_blank_line_if_needed(lines);
             continue;
         }
 
         if (tag == "ul" || tag == "ol") {
             append_blank_line_if_needed(lines);
-            parse_node_recursive(current->children, lines, currentStyle, nodeColor);
+            parse_node_recursive(current->children, lines, currentStyle, nodeFg, nodeBg);
             append_blank_line_if_needed(lines);
             continue;
         }
 
         if (tag == "li") {
             std::vector<StyledLine> subLines;
-            parse_node_recursive(current->children, subLines, TextStyle::Normal, nodeColor);
+            parse_node_recursive(current->children, subLines, TextStyle::Normal, nodeFg, nodeBg);
 
             std::vector<TextSpan> liSpans;
-            liSpans.push_back({"  • ", TextStyle::Bullet, nodeColor});
+            liSpans.push_back({"  • ", TextStyle::Bullet, nodeFg, nodeBg});
             for (const auto& sub : subLines) {
                 for (const auto& span : sub.spans) {
-                    if (!liSpans.empty() && liSpans.back().style == span.style &&
-                        liSpans.back().customColor == span.customColor) {
+                    if (!liSpans.empty() &&
+                        liSpans.back().style == span.style &&
+                        liSpans.back().customColor == span.customColor &&
+                        liSpans.back().customBgColor == span.customBgColor) {
                         liSpans.back().text += span.text;
                     } else {
                         liSpans.push_back(span);
@@ -212,27 +278,27 @@ void parse_node_recursive(xmlNode* node, std::vector<StyledLine>& lines,
 
         if (tag == "b" || tag == "strong") {
             TextStyle nextStyle = (currentStyle == TextStyle::Header) ? TextStyle::Header : TextStyle::Bold;
-            parse_node_recursive(current->children, lines, nextStyle, nodeColor);
+            parse_node_recursive(current->children, lines, nextStyle, nodeFg, nodeBg);
             continue;
         }
 
         if (tag == "i" || tag == "em") {
             TextStyle nextStyle = (currentStyle == TextStyle::Header) ? TextStyle::Header : TextStyle::Italic;
-            parse_node_recursive(current->children, lines, nextStyle, nodeColor);
+            parse_node_recursive(current->children, lines, nextStyle, nodeFg, nodeBg);
             continue;
         }
 
         if (tag == "u") {
             TextStyle nextStyle = (currentStyle == TextStyle::Header) ? TextStyle::Header : TextStyle::Underline;
-            parse_node_recursive(current->children, lines, nextStyle, nodeColor);
+            parse_node_recursive(current->children, lines, nextStyle, nodeFg, nodeBg);
             continue;
         }
 
         if (tag == "a") {
             std::string href = trim_whitespace(get_attribute(current, "href"));
-            parse_node_recursive(current->children, lines, TextStyle::Link, nodeColor);
+            parse_node_recursive(current->children, lines, TextStyle::Link, nodeFg, nodeBg);
             if (!href.empty() && href.front() != '#' && !lines.empty() && !lines.back().spans.empty()) {
-                append_span(lines, " [" + href + "]", TextStyle::Link, nodeColor);
+                append_span(lines, " [" + href + "]", TextStyle::Link, nodeFg, nodeBg);
             }
             continue;
         }
@@ -240,12 +306,12 @@ void parse_node_recursive(xmlNode* node, std::vector<StyledLine>& lines,
         if (tag == "img") {
             std::string alt = trim_whitespace(get_attribute(current, "alt"));
             if (!alt.empty()) {
-                append_span(lines, "[Obraz: " + alt + "]", TextStyle::Normal, nodeColor);
+                append_span(lines, "[Obraz: " + alt + "]", TextStyle::Normal, nodeFg, nodeBg);
             }
             continue;
         }
 
-        parse_node_recursive(current->children, lines, currentStyle, nodeColor);
+        parse_node_recursive(current->children, lines, currentStyle, nodeFg, nodeBg);
     }
 }
 
@@ -310,7 +376,7 @@ std::vector<StyledLine> HtmlParser::plain_text_to_styled_lines(const std::string
         if (line.empty()) {
             lines.push_back({});
         } else {
-            lines.push_back({{{std::move(line), TextStyle::Normal, ""}}});
+            lines.push_back({{{std::move(line), TextStyle::Normal, "", ""}}});
         }
     }
 
@@ -369,7 +435,7 @@ std::vector<StyledLine> HtmlParser::extract_styled_lines(const std::string& html
 
     xmlNode* root = xmlDocGetRootElement(doc);
     if (root) {
-        parse_node_recursive(root, lines, TextStyle::Normal, "");
+        parse_node_recursive(root, lines, TextStyle::Normal, "", "");
     }
     xmlFreeDoc(doc);
 
