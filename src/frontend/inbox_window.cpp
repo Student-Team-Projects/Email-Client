@@ -19,7 +19,9 @@ InboxWindow::InboxWindow(const TRect& bounds, Application& app) :
     TWindowInit(&InboxWindow::initFrame),
     TWindow(bounds, "Inbox", wnNoNumber),
     app(app),
-    currentContentView(nullptr)
+    contentView(nullptr),
+    vScrollBar(nullptr),
+    hScrollBar(nullptr)
 {
     fetchMailData();
 
@@ -34,8 +36,6 @@ InboxWindow::InboxWindow(const TRect& bounds, Application& app) :
 
     TRect listRect = listArea;
     listRect.b.x -= 1;
-
-    contentRect = TRect(listW + 1, margin, size.x - margin, size.y - bottomMargin);
 
     TScrollBar* scrollBar = new TScrollBar(scrollRect);
     insert(scrollBar);
@@ -57,6 +57,20 @@ InboxWindow::InboxWindow(const TRect& bounds, Application& app) :
     insert(new TButton(TRect(btnX, btnY, btnX + btnW, btnY + 2),
                        "New Email", cmNewMail, bfNormal));
 
+    contentRect = TRect(listW + 1, margin, size.x - margin, size.y - bottomMargin);
+
+    TRect vScrollRect(contentRect.b.x - 1, contentRect.a.y, contentRect.b.x, contentRect.b.y - 1);
+    TRect hScrollRect(contentRect.a.x, contentRect.b.y - 1, contentRect.b.x - 1, contentRect.b.y);
+    TRect viewRect(contentRect.a.x, contentRect.a.y, contentRect.b.x - 1, contentRect.b.y - 1);
+
+    vScrollBar = new TScrollBar(vScrollRect);
+    hScrollBar = new TScrollBar(hScrollRect);
+    insert(vScrollBar);
+    insert(hScrollBar);
+
+    contentView = new HtmlTextView(viewRect, hScrollBar, vScrollBar, {});
+    insert(contentView);
+
     if (!currentFolder->messages.empty()) {
         list->focusItem(0);
         list->selectItem(0);
@@ -77,31 +91,38 @@ void InboxWindow::fetchMailData() {
     }
 }
 
+std::vector<StyledLine> InboxWindow::build_email_lines(const MessageHeader& mail, const EmailBodyData& body) {
+    std::vector<StyledLine> doc;
+
+    doc.push_back({{
+        {"From: ", TextStyle::Bold, ""},
+        {mail.sender, TextStyle::Normal, ""}
+    }});
+    doc.push_back({{
+        {"Subject: ", TextStyle::Bold, ""},
+        {mail.subject, TextStyle::Normal, ""}
+    }});
+    doc.push_back({{{
+        "----------------------------------------", TextStyle::Quote, ""
+    }}});
+    doc.push_back({});
+
+    doc.insert(doc.end(), body.htmlLines.begin(), body.htmlLines.end());
+
+    return doc;
+}
+
 void InboxWindow::updateContent(int index) {
-
-    if (index < 0 || index >= currentFolder->messages.size()) return;
-
-    if (currentContentView != nullptr) {
-        remove(currentContentView);
-        destroy(currentContentView); // !!! zwalniam pamięć
-        currentContentView = nullptr;
+    if (index < 0 || index >= static_cast<int>(currentFolder->messages.size())) {
+        return;
     }
 
     const auto& mail = currentFolder->messages[index];
-    const auto& body = app.get_email_body(mail.uid, mail.folder);
+    const EmailBodyData body = app.get_email_body(mail.uid, mail.folder);
 
-    std::stringstream ss;
-    ss << "From: " << mail.sender << "\n"
-       << "Subject: " << mail.subject << "\n"
-       << "----------------------\n\n"
-       << body;
-
-
-    currentContentView = new TStaticText(contentRect, ss.str().c_str());
-    insert(currentContentView);
-
-    // wymuszam, żeby od nowa załadował mi widok
-    currentContentView->drawView();
+    if (contentView != nullptr) {
+        contentView->setLines(build_email_lines(mail, body));
+    }
 }
 
 void InboxWindow::openComposeWindow() {

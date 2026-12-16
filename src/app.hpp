@@ -28,7 +28,7 @@ public:
     bool send_email(const MessageToSend& email);
     void synchronize();
     std::vector<Folder> fetch_email_headers();
-    std::string get_email_body(const std::string& uid, const std::string& folder_path);
+    EmailBodyData get_email_body(const std::string& uid, const std::string& folder_path);
 
     static std::filesystem::path get_config_home_path() noexcept;
     static std::filesystem::path get_data_home_path() noexcept;
