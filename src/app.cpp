@@ -3,8 +3,13 @@
 #include "backend/mail_types.h"
 #include "backend/mailbox.h"
 #include "backend/credential_store.h"
+#include "backend/html_parser.h"
+#include "core/paths.hpp"
+#include "logging/log.hpp"
+#include "service/mail_service.hpp"
 #include <memory>
 #include <algorithm>
+#include <charconv>
 
 #include <iostream>
 #include <fstream>
@@ -132,23 +137,80 @@ bool Application::send_email(const MessageToSend& email){
 void Application::synchronize()
 {
     logging::log("app_synchronize");
-    Mailbox mailbox = get_current_mailbox();
-    mailbox.synchronize();
+    auto* mail = mail_service();
+    if (mail == nullptr) return;
+    auto report = mail->sync();
+    if (!report) {
+        ec::log::error("app: sync failed: {}", report.error().message);
+    }
 }
 
 std::vector<Folder> Application::fetch_email_headers(){
     logging::log("app_fetch_email_headers");
-    Mailbox mailbox = get_current_mailbox();
-    std::vector<Folder> emails = mailbox.get_email_headers();
-    logging::log("emails retrieved");
-    return emails;
+    std::vector<Folder> result;
+    auto* mail = mail_service();
+    if (mail == nullptr) return result;
+
+    auto folders = mail->folders();
+    if (!folders) {
+        ec::log::error("app: cannot read the folders: {}", folders.error().message);
+        return result;
+    }
+    // The cache in the types the UI uses: the inbox first, newest messages first
+    for (const auto& folder : *folders) {
+        Folder ui_folder{folder.path.value, {}};
+        auto headers = mail->headers(folder.id);
+        if (!headers) {
+            ec::log::error("app: cannot read the messages in {}: {}", folder.path.value,
+                           headers.error().message);
+            continue;
+        }
+        for (const auto& header : *headers) {
+            std::string recipients;
+            for (const auto& address : header.to) {
+                if (!recipients.empty()) recipients += ", ";
+                recipients += address;
+            }
+            ui_folder.messages.push_back(MessageHeader{recipients, header.from, header.subject,
+                                                       std::to_string(header.uid.value),
+                                                       folder.path.value});
+        }
+        result.push_back(std::move(ui_folder));
+    }
+    return result;
 }
 
 EmailBodyData Application::get_email_body(const std::string &uid, const std::string &folder_path)
 {
     logging::log("app_get_email_body");
-    Mailbox mailbox = get_current_mailbox();
-    return mailbox.get_email_body(uid, folder_path);
+    // Shown in place of the message, so the user sees why it is missing
+    const auto notice = [](const std::string& text) {
+        return EmailBodyData{HtmlParser::plain_text_to_styled_lines(text)};
+    };
+
+    auto* mail = mail_service();
+    if (mail == nullptr) return notice("The mail cache could not be opened; see the log.");
+
+    std::uint32_t uid_value = 0;
+    const auto [end, error] = std::from_chars(uid.data(), uid.data() + uid.size(), uid_value);
+    if (error != std::errc{} || end != uid.data() + uid.size()) return {};
+
+    auto header = mail->find_message(ec::FolderPath{folder_path}, ec::Uid{uid_value});
+    if (!header || !*header) {
+        return notice("This message is no longer in the cache.");
+    }
+    auto body = mail->body(**header);
+    if (!body) {
+        ec::log::warn("app: cannot load message {} in {}: {}", uid, folder_path,
+                      body.error().message);
+        return notice("Could not load this message: " + body.error().message);
+    }
+
+    // The cache keeps the raw text; it is parsed for display each time
+    EmailBodyData result;
+    result.htmlLines = body->html ? HtmlParser::extract_styled_lines(*body->html)
+                                  : HtmlParser::plain_text_to_styled_lines(body->text);
+    return result;
 }
 
 std::filesystem::path Application::get_config_home_path() noexcept
@@ -200,9 +262,11 @@ Application::Application()
     change_state(State::LOG_IN);
 }
 
-Mailbox Application::get_current_mailbox()
+Application::~Application() = default;
+
+Account Application::get_current_account()
 {
-    logging::log("app_get_current_mailbox");
+    logging::log("app_get_current_account");
     std::ifstream configFile(get_config_path());
     if (!configFile){
         logging::log("Failed to open config.json");
@@ -224,6 +288,46 @@ Mailbox Application::get_current_mailbox()
     account.smtpHost = (*user)["smtpHost"];
     account.imapHost = (*user)["imapHost"];
     account.password = credential_store::lookup(account.username, account.imapHost);
+    return account;
+}
 
-    return Mailbox(account);
+Mailbox Application::get_current_mailbox()
+{
+    logging::log("app_get_current_mailbox");
+    return Mailbox(get_current_account());
+}
+
+ec::service::MailService* Application::mail_service()
+{
+    if (!mail_service_) {
+        auto opened = ec::service::MailService::open(ec::Paths::from_environment());
+        if (!opened) {
+            ec::log::error("app: cannot open the mail database: {}", opened.error().message);
+            return nullptr;
+        }
+        mail_service_ = std::move(*opened);
+        mail_service_account_.clear();
+    }
+
+    if (mail_service_account_ != current_email_address) {
+        Account account;
+        try {
+            account = get_current_account();
+        } catch (const std::exception& e) {
+            ec::log::error("app: no usable account {}: {}", current_email_address, e.what());
+            return nullptr;
+        }
+        const ec::Account current{.id = {},
+                                  .email = account.username,
+                                  .password = account.password,
+                                  .imap_url = account.imapHost,
+                                  .smtp_url = account.smtpHost};
+        if (auto id = mail_service_->use_account(current); !id) {
+            ec::log::error("app: cannot use the account {}: {}", account.username,
+                           id.error().message);
+            return nullptr;
+        }
+        mail_service_account_ = current_email_address;
+    }
+    return mail_service_.get();
 }

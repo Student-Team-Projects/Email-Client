@@ -288,6 +288,23 @@ TEST_F(MailRepositoryTest, HeaderOfAMissingMessageIsNotFound) {
     EXPECT_EQ(repo.header(MessageId{42}).error().kind, ErrorKind::NotFound);
 }
 
+TEST_F(MailRepositoryTest, FindMessageLooksUpByFolderAndUid) {
+    const MessageHeader headers[] = {message(1, 100, "in the inbox")};
+    ASSERT_TRUE(repo.apply_sync(inbox, {UidValidity{5}, Uid{2}}, headers, {}));
+    const MessageHeader others[] = {message(1, 100, "in the other folder")};
+    ASSERT_TRUE(repo.apply_sync(other, {UidValidity{5}, Uid{2}}, others, {}));
+
+    auto found = repo.find_message(inbox, Uid{1});
+    auto missing = repo.find_message(inbox, Uid{2});
+
+    ASSERT_TRUE(found);
+    ASSERT_TRUE(found->has_value());
+    EXPECT_EQ((*found)->subject, "in the inbox");
+    EXPECT_EQ((*found)->id, stored(1).id);
+    ASSERT_TRUE(missing);
+    EXPECT_FALSE(missing->has_value());
+}
+
 // == reset_folder ===========================================================
 
 TEST_F(MailRepositoryTest, ResetFolderDeletesMessagesAndSetsTheNewUidValidity) {

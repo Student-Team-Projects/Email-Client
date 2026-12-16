@@ -59,8 +59,15 @@ CREATE TABLE bodies (
 ) STRICT;
 )sql";
 
+// Passwords live in the system keyring (libsecret), never in the database:
+// drops the plain-text column of version 1, and the passwords with it
+constexpr std::string_view schema_v2 = R"sql(
+ALTER TABLE accounts DROP COLUMN password;
+)sql";
+
 constexpr Migration migrations[] = {
     {1, schema_v1},
+    {2, schema_v2},
 };
 
 }  // namespace

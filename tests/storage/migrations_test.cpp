@@ -1,6 +1,8 @@
 #include "storage/migrations.hpp"
 
 #include <gtest/gtest.h>
+#include <string>
+#include <vector>
 
 namespace ec::storage {
 namespace {
@@ -34,8 +36,7 @@ TEST(MigrationsTest, MigratingAgainChangesNothing) {
     auto db = open_db();
     ASSERT_TRUE(migrate(db));
     ASSERT_TRUE(
-        db.exec("INSERT INTO accounts (email, password, imap_url, smtp_url) "
-                "VALUES ('a@b', 'p', 'i', 's')"));
+        db.exec("INSERT INTO accounts (email, imap_url, smtp_url) VALUES ('a@b', 'i', 's')"));
 
     EXPECT_TRUE(migrate(db));
 
@@ -44,6 +45,26 @@ TEST(MigrationsTest, MigratingAgainChangesNothing) {
     ASSERT_TRUE(stmt);
     ASSERT_EQ(stmt->step(), true);
     EXPECT_EQ(stmt->column_int64(0), 1);
+}
+
+TEST(MigrationsTest, Version2RemovesThePasswordsAndKeepsTheAccounts) {
+    auto db = open_db();
+    ASSERT_TRUE(migrate(db, schema_migrations().first(1)));
+    ASSERT_TRUE(
+        db.exec("INSERT INTO accounts (email, password, imap_url, smtp_url) "
+                "VALUES ('a@b', 'secret', 'i', 's')"));
+
+    ASSERT_TRUE(migrate(db));
+
+    auto columns = db.prepare("SELECT name FROM pragma_table_info('accounts') ORDER BY cid");
+    ASSERT_TRUE(columns);
+    std::vector<std::string> names;
+    while (columns->step().value_or(false)) names.push_back(columns->column_text(0));
+    EXPECT_EQ(names, (std::vector<std::string>{"id", "email", "imap_url", "smtp_url"}));
+    auto email = db.prepare("SELECT email FROM accounts");
+    ASSERT_TRUE(email);
+    ASSERT_EQ(email->step(), true);
+    EXPECT_EQ(email->column_text(0), "a@b");
 }
 
 TEST(MigrationsTest, RefusesADatabaseNewerThanTheClient) {

@@ -18,10 +18,10 @@ Account make_account(std::string email) {
     };
 }
 
+// Everything but the password, which is not stored
 void expect_same(const Account& a, const Account& b) {
     EXPECT_EQ(a.id, b.id);
     EXPECT_EQ(a.email, b.email);
-    EXPECT_EQ(a.password, b.password);
     EXPECT_EQ(a.imap_url, b.imap_url);
     EXPECT_EQ(a.smtp_url, b.smtp_url);
 }
@@ -31,6 +31,21 @@ protected:
     Database db = test::migrated_database();
     AccountStore store{db};
 };
+
+TEST_F(AccountStoreTest, DoesNotStoreThePassword) {
+    auto alice = store.add(make_account("alice@example.com"));
+    ASSERT_TRUE(alice);
+
+    auto found = store.find(alice->id);
+
+    ASSERT_TRUE(found);
+    EXPECT_EQ(found->password, "");
+    auto columns = db.prepare("SELECT count(*) FROM pragma_table_info('accounts') "
+                              "WHERE name = 'password'");
+    ASSERT_TRUE(columns);
+    ASSERT_EQ(columns->step(), true);
+    EXPECT_EQ(columns->column_int64(0), 0);
+}
 
 TEST_F(AccountStoreTest, AddAssignsIdsAndListReturnsAccountsInOrder) {
     auto alice = store.add(make_account("alice@example.com"));

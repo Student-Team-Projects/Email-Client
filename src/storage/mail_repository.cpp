@@ -354,6 +354,18 @@ Result<MessageHeader> MailRepository::header(MessageId message) {
     return read_header(**stmt);
 }
 
+Result<std::optional<MessageHeader>> MailRepository::find_message(FolderId folder, Uid uid) {
+    static const std::string sql =
+        std::format("{} FROM messages WHERE folder_id = ? AND uid = ?", header_columns);
+    auto stmt = statements_.get(sql);
+    if (!stmt) return std::unexpected(stmt.error());
+    (*stmt)->bind(1, folder.value).bind(2, uid.value);
+    auto row = (*stmt)->step();
+    if (!row) return std::unexpected(row.error());
+    if (!*row) return std::optional<MessageHeader>{};
+    return read_header(**stmt);
+}
+
 Result<> MailRepository::set_seen(MessageId message, bool seen) {
     auto stmt = statements_.get("UPDATE messages SET seen = ? WHERE id = ?");
     if (!stmt) return std::unexpected(stmt.error());

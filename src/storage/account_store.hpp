@@ -12,9 +12,9 @@ namespace ec::storage {
 // The accounts table of the mail database. Same threading rules as Database:
 // one thread only.
 //
-// TODO: the password is stored in plain text (the file has permissions 0600).
-// It moves to the system keyring (libsecret) later, behind this class, so its
-// users do not change.
+// Passwords are not stored: they are kept in the system keyring. add() and
+// update() ignore Account::password, and the accounts read back have an
+// empty one.
 class AccountStore {
 public:
     explicit AccountStore(Database& db) : db_(db), statements_(db) {}
@@ -30,7 +30,8 @@ public:
     Result<Account> find(AccountId id);
     Result<Account> find_by_email(std::string_view email);  // ignoring case
 
-    // Updates every field but the id. NotFound, or InvalidInput if the new
+    // Updates every field but the id (and the password, which is not stored).
+    // NotFound, or InvalidInput if the new
     // e-mail belongs to another account.
     Result<> update(const Account& account);
 

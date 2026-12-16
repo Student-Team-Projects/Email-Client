@@ -6,6 +6,9 @@
 #include <functional>
 
 class Application_frontend;
+namespace ec::service {
+class MailService;
+}
 /*
 * Main application class, contains state information and allows for communication between backend and frontend.
 */
@@ -35,8 +38,20 @@ public:
     static std::string get_config_path() noexcept;
 
     Application();
+    ~Application();
+    Application(const Application&) = delete;
+    Application& operator=(const Application&) = delete;
 private:
+    // The current account from config.json, with its password from the keyring
+    Account get_current_account();
     Mailbox get_current_mailbox();
+    // The mail cache with the current account in use; nullptr (logged) if it
+    // cannot be opened or there is no usable account
+    ec::service::MailService* mail_service();
+    std::unique_ptr<ec::service::MailService> mail_service_;
+    // The address mail_service_ was last given, so the keyring is asked again
+    // only when the account changes
+    std::string mail_service_account_;
     State current_state;
     std::unique_ptr<Application_frontend> frontend;
     /*Email account the user is currently logged in and using.*/

@@ -8,15 +8,16 @@ namespace ec::storage {
 
 namespace {
 
-constexpr std::string_view select_columns = "SELECT id, email, password, imap_url, smtp_url";
+// No password: it is kept in the system keyring, not in the database
+constexpr std::string_view select_columns = "SELECT id, email, imap_url, smtp_url";
 
 Account read_account(const Statement& stmt) {
     return Account{
         .id = AccountId{stmt.column_int64(0)},
         .email = stmt.column_text(1),
-        .password = stmt.column_text(2),
-        .imap_url = stmt.column_text(3),
-        .smtp_url = stmt.column_text(4),
+        .password = {},
+        .imap_url = stmt.column_text(2),
+        .smtp_url = stmt.column_text(3),
     };
 }
 
@@ -24,14 +25,9 @@ Account read_account(const Statement& stmt) {
 
 Result<Account> AccountStore::add(Account account) {
     auto stmt = statements_.get(
-        "INSERT INTO accounts (email, password, imap_url, smtp_url) VALUES (?, ?, ?, ?) "
-        "RETURNING id");
+        "INSERT INTO accounts (email, imap_url, smtp_url) VALUES (?, ?, ?) RETURNING id");
     if (!stmt) return std::unexpected(stmt.error());
-    (*stmt)
-        ->bind(1, account.email)
-        .bind(2, account.password)
-        .bind(3, account.imap_url)
-        .bind(4, account.smtp_url);
+    (*stmt)->bind(1, account.email).bind(2, account.imap_url).bind(3, account.smtp_url);
     auto row = (*stmt)->step();
     if (!row) {
         if (db_.last_error_code() == SQLITE_CONSTRAINT_UNIQUE) {
@@ -83,14 +79,13 @@ Result<Account> AccountStore::find_by_email(std::string_view email) {
 
 Result<> AccountStore::update(const Account& account) {
     auto stmt = statements_.get(
-        "UPDATE accounts SET email = ?, password = ?, imap_url = ?, smtp_url = ? WHERE id = ?");
+        "UPDATE accounts SET email = ?, imap_url = ?, smtp_url = ? WHERE id = ?");
     if (!stmt) return std::unexpected(stmt.error());
     (*stmt)
         ->bind(1, account.email)
-        .bind(2, account.password)
-        .bind(3, account.imap_url)
-        .bind(4, account.smtp_url)
-        .bind(5, account.id.value);
+        .bind(2, account.imap_url)
+        .bind(3, account.smtp_url)
+        .bind(4, account.id.value);
     if (auto r = (*stmt)->run(); !r) {
         if (db_.last_error_code() == SQLITE_CONSTRAINT_UNIQUE) {
             return fail(ErrorKind::InvalidInput,
