@@ -79,6 +79,9 @@ public:
     // NotFound if there is no such message
     Result<MessageHeader> header(MessageId message);
 
+    // The message with this UID in the folder; std::nullopt if it is not cached
+    Result<std::optional<MessageHeader>> find_message(FolderId folder, Uid uid);
+
     // std::nullopt if the body is not cached (yet)
     Result<std::optional<MessageBody>> body(MessageId message);
 
