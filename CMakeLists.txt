@@ -5,6 +5,9 @@ project(email_client
   LANGUAGES CXX
 )
 
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(LIBSECRET REQUIRED IMPORTED_TARGET libsecret-1)
+
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -197,7 +200,7 @@ add_subdirectory(src/frontend)
 # Dependencies are PUBLIC, so everything linking email_client_core (the executable
 # and the tests) gets their headers and libraries too
 list(REMOVE_ITEM _deferred_link_libraries PRIVATE)
-target_link_libraries(email_client_core PUBLIC ${_deferred_link_libraries} ec_core ec_logging)
+target_link_libraries(email_client_core PUBLIC ${_deferred_link_libraries} ec_core ec_logging PkgConfig::LIBSECRET)
 target_link_directories(email_client_core PUBLIC ${_deferred_link_directories})
 
 # Define the email_client executable
