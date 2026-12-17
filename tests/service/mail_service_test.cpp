@@ -198,6 +198,26 @@ TEST_F(MailServiceTest, ReportsAFailedLogin) {
     EXPECT_EQ(connections.size(), 1u);
 }
 
+TEST_F(MailServiceTest, RemoveAccountDeletesItsCachedMail) {
+    server.put("INBOX", message(1));
+    use_and_sync();
+
+    ASSERT_TRUE(service->remove_account("alice@example.com"));
+
+    // It is no longer in use, and coming back starts with an empty cache
+    auto without_account = service->folders();
+    ASSERT_FALSE(without_account);
+    EXPECT_EQ(without_account.error().kind, ErrorKind::InvalidInput);
+    ASSERT_TRUE(service->use_account(alice()));
+    auto folders = service->folders();
+    ASSERT_TRUE(folders);
+    EXPECT_TRUE(folders->empty());
+}
+
+TEST_F(MailServiceTest, RemovingAnUnknownAccountIsFine) {
+    EXPECT_TRUE(service->remove_account("nobody@example.com"));
+}
+
 TEST_F(MailServiceTest, SwitchingAccountsOpensANewConnection) {
     use_and_sync();
     auto bob = alice();

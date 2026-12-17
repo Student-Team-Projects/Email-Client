@@ -52,6 +52,10 @@ public:
     // account.
     Result<AccountId> use_account(const Account& account);
 
+    // Deletes the account and its cached mail from this computer (not from
+    // the server). Nothing to do if it is not in the database.
+    Result<> remove_account(std::string_view email);
+
     // Brings the cache up to date with the server (sync::MailSync);
     // `on_progress`, if given, is called as in sync::SyncOptions
     Result<sync::SyncReport> sync(std::stop_token stop = {},
