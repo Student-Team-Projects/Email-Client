@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "logging/log.hpp"
+#include "net/certificate_verifier.hpp"
 
 namespace ec::net::detail {
 
@@ -92,10 +93,10 @@ Result<> require_tls(const vmime::shared_ptr<vmime::net::service>& service, cons
     auto cas = load_root_cas(env);
     if (!cas) return std::unexpected(cas.error());
 
-    auto verifier = vmime::make_shared<vmime::security::cert::defaultCertificateVerifier>();
+    auto verifier = vmime::make_shared<RootCaVerifier>();
     // Root CAs may issue server certificates. (setX509TrustedCerts would only
     // accept a server whose own certificate is on the list.)
-    verifier->setX509RootCAs(*cas);
+    verifier->set_root_cas(*cas);
     service->setCertificateVerifier(verifier);
 
     // imaps:// is TLS from the start; for imap:// this makes STARTTLS mandatory
