@@ -23,6 +23,8 @@ class NewAccountDialog : public TDialog {
     TInputLine *imapHost;
 
     bool add_account(const Account& new_account);
+    // Undoes add_account, when the first sync of the new account failed
+    void remove_account(const Account& account);
     bool validate(const Account& account);
 
     virtual TColorAttr mapColor(uchar) noexcept override;
