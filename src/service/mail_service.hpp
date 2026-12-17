@@ -52,8 +52,10 @@ public:
     // account.
     Result<AccountId> use_account(const Account& account);
 
-    // Brings the cache up to date with the server (sync::MailSync)
-    Result<sync::SyncReport> sync(std::stop_token stop = {});
+    // Brings the cache up to date with the server (sync::MailSync);
+    // `on_progress`, if given, is called as in sync::SyncOptions
+    Result<sync::SyncReport> sync(std::stop_token stop = {},
+                                  sync::ProgressCallback on_progress = {});
 
     // Folders of the account from the cache: the inbox first
     Result<std::vector<FolderInfo>> folders();

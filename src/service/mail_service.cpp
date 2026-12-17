@@ -78,11 +78,13 @@ Result<T> MailService::with_session(Operation operation) {
     }
 }
 
-Result<sync::SyncReport> MailService::sync(std::stop_token stop) {
+Result<sync::SyncReport> MailService::sync(std::stop_token stop,
+                                           sync::ProgressCallback on_progress) {
     auto account = current_account();
     if (!account) return std::unexpected(account.error());
     return with_session<sync::SyncReport>([&](net::ImapSession& imap) {
-        return sync::MailSync(repo_, imap).sync_account(*account, stop);
+        return sync::MailSync(repo_, imap, sync::SyncOptions{.on_progress = on_progress})
+            .sync_account(*account, stop);
     });
 }
 
