@@ -35,6 +35,7 @@ LoginDialog::LoginDialog(TRect r, Application& app) :
     const ButtonSpec buttons[] = {
         {"~C~hoose", cmOK, 12, bfDefault},
         {"~N~ew account", cmNewAccount, 16, bfNormal},
+        {"~E~dit", cmEditAccount, 10, bfNormal},
         {"~D~elete", cmDeleteAccount, 12, bfNormal},
         {"Exit", cmCancel, 12, bfNormal},
     };
@@ -70,6 +71,16 @@ void LoginDialog::handleEvent(TEvent& event){
     if (event.what == evCommand){
         if(event.message.command == cmNewAccount) {
             endModal(cmNewAccount);
+        }
+        if(event.message.command == cmEditAccount) {
+            clearEvent(event);
+            editTarget = username();
+            if (editTarget.empty()) {
+                messageBox("No account selected.", mfInformation | mfOKButton);
+            } else {
+                endModal(cmEditAccount);
+            }
+            return;
         }
         if(event.message.command == cmDeleteAccount) {
             clearEvent(event);

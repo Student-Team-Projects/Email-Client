@@ -3,6 +3,7 @@
 #include "login_dialog.hpp"
 #include "new_account_dialog.hpp"
 #include "inbox_window.hpp"
+#include "account_config.hpp"
 
 Application_frontend::Application_frontend(Application& app) :
     TProgInit(&Application_frontend::initStatusLine, &Application_frontend::initMenuBar, &Application_frontend::initDeskTop),
@@ -27,14 +28,24 @@ void Application_frontend::run(){
     r = r.grow(0,1);
 
     ushort status=cmLogin;
+    std::string toEdit;
     do{
         TDialog *dlg;
+        LoginDialog *login = nullptr;
         if(status == cmLogin){
-            dlg = new LoginDialog(r,app);
+            dlg = login = new LoginDialog(r,app);
         } else if(status == cmNewAccount){
             dlg = new NewAccountDialog(r,app);
+        } else {  // cmEditAccount
+            auto account = account_config::find(toEdit);
+            if (!account) {
+                status = cmLogin;
+                continue;
+            }
+            dlg = new NewAccountDialog(r, app, &*account);
         }
         status = execView(dlg);
+        if (status == cmEditAccount && login != nullptr) toEdit = login->accountToEdit();
         destroy(dlg);
     } while(status!=cmOK && status!=cmCancel);
 

@@ -310,6 +310,11 @@ Mailbox Application::get_current_mailbox()
     return Mailbox(get_current_account());
 }
 
+void Application::reload_account()
+{
+    mail_service_account_.clear();
+}
+
 bool Application::remove_saved_mail(const std::string& email)
 {
     if (!mail_service_) {
