@@ -3,6 +3,7 @@
 #include "account_helper.hpp"
 #include "backend/credential_store.h"
 #include "sync_progress.hpp"
+#include "account_config.hpp"
 #include <filesystem>
 
 namespace {
@@ -140,28 +141,7 @@ void NewAccountDialog::remove_account(const Account& account){
         logging::log(std::string("Failed to remove account password: ") + e.what());
     }
 
-    const std::string path = Application::get_config_path();
-    nlohmann::json config;
-    try {
-        std::ifstream configFile(path);
-        configFile >> config;
-    } catch (const std::exception& e) {
-        logging::log(std::string("Failed to read config.json: ") + e.what());
-        return;
-    }
-    if (!config.is_array()) return;
-
-    nlohmann::json kept = nlohmann::json::array();
-    for (const auto& existing : config) {
-        if (existing.value("username", "") != account.username) kept.push_back(existing);
-    }
-
-    std::ofstream new_config_file(path, std::ios::trunc);
-    new_config_file << kept;
-    new_config_file.close();
-    if (!new_config_file) {
-        logging::log("Failed to write config.json");
-    }
+    account_config::remove(account.username);
 }
 
 bool NewAccountDialog::validate(const Account& account){
