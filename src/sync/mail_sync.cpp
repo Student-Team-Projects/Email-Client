@@ -105,8 +105,10 @@ Result<SyncReport> MailSync::sync_account(AccountId account, std::stop_token sto
             report.failed.push_back(FolderSyncFailure{folder.path, stats.error()});
         }
     }
-    log::info("sync: account {} done, {} folders synced, {} failed", account.value,
-              report.synced.size(), report.failed.size());
+    log::info("sync: account {} done, {} folders synced ({} unchanged), {} failed",
+              account.value, report.synced.size(),
+              std::ranges::count(report.synced, true, &FolderSyncStats::unchanged),
+              report.failed.size());
     return report;
 }
 
@@ -114,10 +116,17 @@ Result<FolderSyncStats> MailSync::sync_folder(const FolderInfo& folder, std::sto
     FolderSyncStats stats{.path = folder.path};
     report_progress(folder.path, 0, 0);
 
-    auto status = imap_.open_folder(folder.path);
-    if (!status) return std::unexpected(status.error());
     auto state = repo_.sync_state(folder.id);
     if (!state) return std::unexpected(state.error());
+    auto unchanged = unchanged_on_server(folder, *state);
+    if (!unchanged) return std::unexpected(unchanged.error());
+    if (*unchanged) {
+        stats.unchanged = true;
+        return stats;
+    }
+
+    auto status = imap_.open_folder(folder.path);
+    if (!status) return std::unexpected(status.error());
 
     // A new UIDVALIDITY means the cached UIDs may now name other messages
     if (state->uid_validity && *state->uid_validity != status->uid_validity) {
@@ -127,6 +136,7 @@ Result<FolderSyncStats> MailSync::sync_folder(const FolderInfo& folder, std::sto
         }
         stats.reset = true;
         state->uid_next.reset();
+        state->highest_modseq.reset();
     }
     state->uid_validity = status->uid_validity;
 
@@ -145,7 +155,11 @@ Result<FolderSyncStats> MailSync::sync_folder(const FolderInfo& folder, std::sto
     stats.removed = changes.removed.size();
     stats.updated = changes.seen_changed.size();
 
-    const storage::FolderSyncState final_state{status->uid_validity, status->uid_next};
+    // HIGHESTMODSEQ is stored only with the last batch: from then on the cache
+    // holds everything up to it. It was read before the flags were listed, so
+    // a change in between only makes the next sync look at the folder again.
+    const storage::FolderSyncState final_state{status->uid_validity, status->uid_next,
+                                               status->highest_modseq};
 
     // Deletions and flag changes are small: stored at once, with the first
     // batch of new messages (or alone when there is none)
@@ -185,6 +199,26 @@ Result<FolderSyncStats> MailSync::sync_folder(const FolderInfo& folder, std::sto
                   stats.removed, stats.updated);
     }
     return stats;
+}
+
+// With CONDSTORE (RFC 7162) every change to a folder (new or deleted
+// messages, changed flags) raises its HIGHESTMODSEQ. If it is still what the
+// last full sync stored, one STATUS replaces opening the folder and listing
+// the flags of all its messages: several round trips and, for a big folder,
+// a long reply. Servers without CONDSTORE are always synced in full.
+Result<bool> MailSync::unchanged_on_server(const FolderInfo& folder,
+                                           const storage::FolderSyncState& state) {
+    if (!state.highest_modseq || !state.uid_validity) return false;
+    auto status = imap_.folder_status(folder.path);
+    if (!status) return std::unexpected(status.error());
+    if (status->highest_modseq != state.highest_modseq ||
+        status->uid_validity != *state.uid_validity || status->uid_next != state.uid_next) {
+        return false;
+    }
+    // A cache that lost messages (or kept extra ones) is synced in full
+    auto count = repo_.message_count(folder.id);
+    if (!count) return std::unexpected(count.error());
+    return status->message_count == static_cast<std::size_t>(*count);
 }
 
 void MailSync::report_progress(const FolderPath& folder, std::size_t fetched,
