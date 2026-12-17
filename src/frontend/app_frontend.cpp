@@ -19,6 +19,7 @@ TStatusLine* Application_frontend::initStatusLine(TRect r){
             *new TStatusItem("~Alt-X~ Exit", kbAltX, cmQuit) +
             *new TStatusItem("~F2~ New email", kbF2, cmNewMail) +
             *new TStatusItem("~F3~ Accounts", kbF3, cmSwitchAccount) +
+            *new TStatusItem("~F5~ Refresh", kbF5, cmRefresh) +
             *new TStatusItem(0, kbF10, cmMenu)
             );
 }
@@ -27,6 +28,7 @@ TCommandSet Application_frontend::accountCommands(){
     TCommandSet commands;
     commands += cmNewMail;
     commands += cmSwitchAccount;
+    commands += cmRefresh;
     return commands;
 }
 
@@ -80,6 +82,15 @@ void Application_frontend::handleEvent(TEvent& event){
             switchRequested = true;
             endModal(cmSwitchAccount);
         }
+        return;
+    }
+    if (event.what == evCommand && event.message.command == cmRefresh) {
+        clearEvent(event);
+        // From any window: the inbox is refreshed
+        TView* inbox = deskTop->firstThat(
+            [](TView* view, void*) -> Boolean { return dynamic_cast<InboxWindow*>(view) != nullptr; },
+            nullptr);
+        if (inbox != nullptr) static_cast<InboxWindow*>(inbox)->refresh();
         return;
     }
     TApplication::handleEvent(event);
