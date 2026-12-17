@@ -2,6 +2,8 @@
 #include "app_theme.hpp"
 #include "account_helper.hpp"
 #include "sync_progress.hpp"
+#include "account_config.hpp"
+#include "backend/credential_store.h"
 
 LoginDialog::LoginDialog(TRect r, Application& app) :
     TWindowInit(&TDialog::initFrame),
@@ -21,36 +23,32 @@ LoginDialog::LoginDialog(TRect r, Application& app) :
 
     TRect listRect(marginX, topY, size.x - marginX - 1, bottomY);
     list = new TListBox(listRect, 1, listScroll);
-
-    TStringCollection *accountStrings = new TStringCollection(10, 10);
-    for (const auto& account : get_accounts()) {
-        char* copy = newStr(account.username.c_str()); // newStr to bezpieczna funkcja TVision
-        accountStrings->insert(copy);
-    }
-    list->newList(accountStrings);
+    reloadAccounts();
     insert(list);
 
-    int btnY = size.y - 3;
-    int btnGap = 2;
-
-    int wChoose = 12;
-    int wCancel = 12;
-    int wNew    = 16;
-
-    int totalBtnWidth = wChoose + wCancel + wNew + (2 * btnGap);
+    struct ButtonSpec {
+        const char* title;
+        ushort command;
+        int width;
+        ushort flags;
+    };
+    const ButtonSpec buttons[] = {
+        {"~C~hoose", cmOK, 12, bfDefault},
+        {"~N~ew account", cmNewAccount, 16, bfNormal},
+        {"~D~elete", cmDeleteAccount, 12, bfNormal},
+        {"Exit", cmCancel, 12, bfNormal},
+    };
+    const int btnY = size.y - 3;
+    const int btnGap = 2;
+    int totalBtnWidth = -btnGap;
+    for (const auto& button : buttons) totalBtnWidth += button.width + btnGap;
 
     int startX = (size.x - totalBtnWidth) / 2;
-
-    insert(new TButton(TRect(startX, btnY, startX + wChoose, btnY + 2),
-                       "~C~hoose", cmOK, bfDefault));
-    startX += wChoose + btnGap;
-
-    insert(new TButton(TRect(startX, btnY, startX + wNew, btnY + 2),
-                       "~N~ew account", cmNewAccount, bfNormal));
-    startX += wNew + btnGap;
-
-    insert(new TButton(TRect(startX, btnY, startX + wCancel, btnY + 2),
-                       "Exit", cmCancel, bfNormal));
+    for (const auto& button : buttons) {
+        insert(new TButton(TRect(startX, btnY, startX + button.width, btnY + 2),
+                           button.title, button.command, button.flags));
+        startX += button.width + btnGap;
+    }
 
     // Start with the account list focused. Otherwise the last inserted view
     // ("Exit") has the focus and pressing Enter closes the application.
@@ -72,6 +70,11 @@ void LoginDialog::handleEvent(TEvent& event){
     if (event.what == evCommand){
         if(event.message.command == cmNewAccount) {
             endModal(cmNewAccount);
+        }
+        if(event.message.command == cmDeleteAccount) {
+            clearEvent(event);
+            deleteSelected();
+            return;
         }
     }
 
@@ -125,6 +128,45 @@ Boolean LoginDialog::valid(ushort command){
     }
 
     return true;
+}
+
+void LoginDialog::reloadAccounts(){
+    TStringCollection *accountStrings = new TStringCollection(10, 10);
+    for (const auto& account : get_accounts()) {
+        accountStrings->insert(newStr(account.username.c_str()));
+    }
+    list->newList(accountStrings);
+}
+
+void LoginDialog::deleteSelected(){
+    const std::string selected = username();
+    if (selected.empty()) {
+        messageBox("No account selected.", mfInformation | mfOKButton);
+        return;
+    }
+
+    TRect r(0, 0, 60, 10);
+    r.move((TProgram::deskTop->size.x - r.b.x) / 2, (TProgram::deskTop->size.y - r.b.y) / 2);
+    const std::string question = "Delete the account " + selected +
+        "?\n\nIts password and the mail saved on this computer are deleted too. "
+        "Nothing is deleted on the server.";
+    if (messageBoxRect(r, question, mfConfirmation | mfYesButton | mfNoButton) != cmYes) {
+        return;
+    }
+
+    if (auto account = account_config::find(selected)) {
+        try {
+            credential_store::remove(selected, account->imapHost);
+        } catch (const std::exception& e) {
+            logging::log(std::string("Failed to remove account password: ") + e.what());
+        }
+    }
+    app.remove_saved_mail(selected);
+    if (!account_config::remove(selected)) {
+        messageBox("Could not remove the account from config.json.", mfError | mfOKButton);
+    }
+    reloadAccounts();
+    list->drawView();
 }
 
 std::vector<Account> LoginDialog::get_accounts(){

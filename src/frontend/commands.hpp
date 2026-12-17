@@ -6,6 +6,8 @@
 const ushort cmNewAccount = 101;
 const ushort cmLogin  = 102;
 const ushort cmSend = 103;
+const ushort cmEditAccount = 104;
+const ushort cmDeleteAccount = 105;
 const ushort cmNewMail = 200;
 
 #endif

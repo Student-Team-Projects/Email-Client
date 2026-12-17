@@ -42,6 +42,9 @@ public:
     // Runs on the calling (UI) thread; `on_progress` is called as in
     // ec::sync::SyncOptions, e.g. to redraw a progress bar.
     SyncOutcome synchronize(const ec::sync::ProgressCallback& on_progress = {});
+    // Deletes the mail of this account saved on this computer (not on the
+    // server); false (logged) if it failed
+    bool remove_saved_mail(const std::string& email);
     std::vector<Folder> fetch_email_headers();
     EmailBodyData get_email_body(const std::string& uid, const std::string& folder_path);
 

@@ -27,6 +27,11 @@ class LoginDialog : public TDialog {
     TListBox *list;
 
     std::vector<Account> get_accounts();
+    // Fills the list from config.json
+    void reloadAccounts();
+    // Asks, then deletes the selected account from config.json, the keyring
+    // and the mail saved on this computer
+    void deleteSelected();
 
     virtual TColorAttr mapColor(uchar) noexcept override;
 

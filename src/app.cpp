@@ -310,6 +310,25 @@ Mailbox Application::get_current_mailbox()
     return Mailbox(get_current_account());
 }
 
+bool Application::remove_saved_mail(const std::string& email)
+{
+    if (!mail_service_) {
+        auto opened = ec::service::MailService::open(ec::Paths::from_environment());
+        if (!opened) {
+            ec::log::error("app: cannot open the mail database: {}", opened.error().message);
+            return false;
+        }
+        mail_service_ = std::move(*opened);
+        mail_service_account_.clear();
+    }
+    if (auto removed = mail_service_->remove_account(email); !removed) {
+        ec::log::error("app: cannot remove the mail of {}: {}", email, removed.error().message);
+        return false;
+    }
+    if (mail_service_account_ == email) mail_service_account_.clear();
+    return true;
+}
+
 ec::service::MailService* Application::mail_service()
 {
     auto mail = open_mail_service();
