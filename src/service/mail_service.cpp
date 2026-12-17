@@ -50,6 +50,21 @@ Result<AccountId> MailService::use_account(const Account& account) {
     return account_->id;
 }
 
+Result<> MailService::remove_account(std::string_view email) {
+    auto stored = accounts_.find_by_email(email);
+    if (!stored) {
+        if (stored.error().kind == ErrorKind::NotFound) return {};
+        return std::unexpected(stored.error());
+    }
+    if (account_ && account_->id == stored->id) {
+        imap_.reset();
+        account_.reset();
+    }
+    if (auto removed = accounts_.remove(stored->id); !removed) return removed;
+    log::info("service: removed the account {} and its cached mail", stored->email);
+    return {};
+}
+
 Result<AccountId> MailService::current_account() const {
     if (!account_) return fail(ErrorKind::InvalidInput, "no account is in use");
     return account_->id;

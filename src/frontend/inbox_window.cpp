@@ -2,6 +2,7 @@
 #include "email_window.hpp"
 #include "app_theme.hpp"
 #include "commands.hpp"
+#include "sync_progress.hpp"
 #include <sstream>
 
 class UnsortedStringCollection : public TStringCollection {
@@ -41,13 +42,7 @@ InboxWindow::InboxWindow(const TRect& bounds, Application& app) :
     insert(scrollBar);
 
     list = new TListBox(listRect, 1, scrollBar);
-
-    UnsortedStringCollection* items = new UnsortedStringCollection(currentFolder->messages.size(), 10);
-    for (const auto& mail : currentFolder->messages) {
-        std::string label = "[ " + mail.sender + " ] " + mail.subject;
-        items->insert(newStr(label.c_str()));
-    }
-    list->newList(items);
+    fillList();
     insert(list);
 
     int btnX = margin + 1;
@@ -79,6 +74,51 @@ InboxWindow::InboxWindow(const TRect& bounds, Application& app) :
 }
 
 InboxWindow::~InboxWindow() {
+}
+
+void InboxWindow::fillList() {
+    UnsortedStringCollection* items = new UnsortedStringCollection(currentFolder->messages.size(), 10);
+    for (const auto& mail : currentFolder->messages) {
+        std::string label = "[ " + mail.sender + " ] " + mail.subject;
+        items->insert(newStr(label.c_str()));
+    }
+    list->newList(items);
+}
+
+void InboxWindow::refresh() {
+    // Keep the selected message selected, if it is still there
+    std::string selectedUid, selectedFolder;
+    const int focused = list->focused;
+    if (focused >= 0 && focused < static_cast<int>(currentFolder->messages.size())) {
+        selectedUid = currentFolder->messages[focused].uid;
+        selectedFolder = currentFolder->messages[focused].folder;
+    }
+
+    const std::string account = app.get_current_email_address();
+    const auto outcome = syncWithProgress(app, account);
+    if (outcome.error) {
+        showSyncMessage(syncErrorText(*outcome.error, account), true);
+    } else {
+        showSkippedFolders(outcome.skipped_folders);
+    }
+
+    fetchMailData();
+    fillList();
+    if (currentFolder->messages.empty()) {
+        contentView->setLines({});
+    } else {
+        int index = 0;
+        for (std::size_t i = 0; i < currentFolder->messages.size(); ++i) {
+            const auto& mail = currentFolder->messages[i];
+            if (mail.uid == selectedUid && mail.folder == selectedFolder) {
+                index = static_cast<int>(i);
+                break;
+            }
+        }
+        list->focusItem(index);
+        updateContent(index);
+    }
+    drawView();
 }
 
 void InboxWindow::fetchMailData() {
@@ -134,7 +174,21 @@ void InboxWindow::openComposeWindow() {
     }
 }
 
+void InboxWindow::shutDown() {
+    // The subviews are deleted first, but focus changes still send events to
+    // this window until it is gone: they must not reach the deleted list
+    list = nullptr;
+    contentView = nullptr;
+    vScrollBar = nullptr;
+    hScrollBar = nullptr;
+    TWindow::shutDown();
+}
+
 void InboxWindow::handleEvent(TEvent& event) {
+    if (list == nullptr) {  // being closed, see shutDown()
+        TWindow::handleEvent(event);
+        return;
+    }
     int oldFocus = list->focused;
 
     if (event.what == evCommand && event.message.command == cmNewMail) {

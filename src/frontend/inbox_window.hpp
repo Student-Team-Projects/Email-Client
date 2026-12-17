@@ -23,6 +23,9 @@ public:
     virtual ~InboxWindow();
 
     virtual void handleEvent(TEvent& event) override;
+    virtual void shutDown() override;
+    // Syncs with the server and shows the updated list (F5)
+    void refresh();
 
 private:
     Application& app;
@@ -36,6 +39,8 @@ private:
     const Folder* currentFolder;
 
     void fetchMailData();
+    // Fills the list with the messages of the current folder
+    void fillList();
     std::vector<StyledLine> build_email_lines(const MessageHeader& mail, const EmailBodyData& body);
     void updateContent(int index);
     void setFolder(int index);

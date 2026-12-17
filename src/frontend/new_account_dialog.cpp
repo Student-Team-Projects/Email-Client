@@ -3,6 +3,7 @@
 #include "account_helper.hpp"
 #include "backend/credential_store.h"
 #include "sync_progress.hpp"
+#include "account_config.hpp"
 #include <filesystem>
 
 namespace {
@@ -10,10 +11,11 @@ namespace {
     constexpr int fieldMaxLen = 256;
 }
 
-NewAccountDialog::NewAccountDialog(TRect r, Application& app) :
+NewAccountDialog::NewAccountDialog(TRect r, Application& app, const Account* editing) :
     TWindowInit(&TDialog::initFrame),
-    TDialog(r, "Create new account"),
+    TDialog(r, editing ? "Edit account" : "Create new account"),
     app(app) {
+    if (editing) original = *editing;
     options |= ofCentered;
 
     int labelW = 11;   // fits the longest label, "SMTP Host:"
@@ -48,6 +50,10 @@ NewAccountDialog::NewAccountDialog(TRect r, Application& app) :
 
     pass = new TPasswordInputLine(TRect(inputX, y, inputX + inputW, y + 1), fieldMaxLen);
     addField("~P~ass:", pass);
+    if (original) {
+        insert(new TStaticText(TRect(inputX, y - 1, inputX + inputW, y),
+                               "Leave empty to keep the password"));
+    }
 
     smtpHost = new TInputLine(TRect(inputX, y, inputX + inputW, y + 1), fieldMaxLen);
     strnzcpy(smtpHost->data, "smtps://smtp.gmail.com:465", fieldMaxLen);
@@ -58,7 +64,7 @@ NewAccountDialog::NewAccountDialog(TRect r, Application& app) :
     addField("~I~MAP Host:", imapHost);
 
     insert(new TButton(TRect(rowBtnX, y, rowBtnX + wCreate, y + 2),
-                       "~C~reate", cmOK, bfDefault));
+                       original ? "Sa~v~e" : "~C~reate", cmOK, bfDefault));
 
     rowBtnX += wCreate + btnGap;
 
@@ -71,6 +77,16 @@ NewAccountDialog::NewAccountDialog(TRect r, Application& app) :
 
     insert(new TButton(TRect(exitX, bottomY, exitX + wExit, bottomY + 2),
                        "Exit", cmCancel, bfNormal));
+
+    if (original) {
+        // The address identifies the account, so it stays as it is
+        strnzcpy(user->data, original->username, fieldMaxLen);
+        user->options &= ~ofSelectable;
+        strnzcpy(smtpHost->data, original->smtpHost, fieldMaxLen);
+        strnzcpy(imapHost->data, original->imapHost, fieldMaxLen);
+        pass->select();
+        return;
+    }
 
     // Start typing in the first field instead of having "Exit" focused
     user->select();
@@ -90,6 +106,12 @@ void NewAccountDialog::handleEvent(TEvent& event){
     if (event.what == evCommand && event.message.command == cmLogin){
         endModal(cmLogin);
         clearEvent(event);
+        return;
+    }
+    // "Save" in edit mode goes back to the account list, it does not log in
+    if (original && event.what == evCommand && event.message.command == cmOK){
+        clearEvent(event);
+        if (save_changes()) endModal(cmLogin);
         return;
     }
 
@@ -140,37 +162,52 @@ void NewAccountDialog::remove_account(const Account& account){
         logging::log(std::string("Failed to remove account password: ") + e.what());
     }
 
-    const std::string path = Application::get_config_path();
-    nlohmann::json config;
-    try {
-        std::ifstream configFile(path);
-        configFile >> config;
-    } catch (const std::exception& e) {
-        logging::log(std::string("Failed to read config.json: ") + e.what());
-        return;
-    }
-    if (!config.is_array()) return;
-
-    nlohmann::json kept = nlohmann::json::array();
-    for (const auto& existing : config) {
-        if (existing.value("username", "") != account.username) kept.push_back(existing);
-    }
-
-    std::ofstream new_config_file(path, std::ios::trunc);
-    new_config_file << kept;
-    new_config_file.close();
-    if (!new_config_file) {
-        logging::log("Failed to write config.json");
-    }
+    account_config::remove(account.username);
 }
 
-bool NewAccountDialog::validate(const Account& account){
+bool NewAccountDialog::save_changes(){
+    Account changed = account();
+    changed.username = original->username;
+    if (!validate(changed, false)) return false;
+
+    // The keyring keeps the password under the address and the IMAP server,
+    // so a new IMAP server needs the password moved there
+    const bool newImapHost = changed.imapHost != original->imapHost;
+    try {
+        std::string password = changed.password;
+        if (password.empty() && newImapHost) {
+            password = credential_store::lookup(original->username, original->imapHost);
+        }
+        if (!password.empty()) {
+            credential_store::store(changed.username, changed.imapHost, password);
+        }
+        if (newImapHost) {
+            credential_store::remove(original->username, original->imapHost);
+        }
+    } catch (const std::exception& e) {
+        logging::log(std::string("Failed to save account password: ") + e.what());
+        showSyncMessage(std::string("Could not save the password in the system keyring:\n") +
+                            e.what(),
+                        true);
+        return false;
+    }
+
+    if (!account_config::update_servers(changed.username, changed.smtpHost, changed.imapHost)) {
+        messageBox("Could not save config.json.", mfError | mfOKButton);
+        return false;
+    }
+    // Use the new password and servers from the next login on
+    app.reload_account();
+    return true;
+}
+
+bool NewAccountDialog::validate(const Account& account, bool passwordRequired){
     auto fail = [](const char* msg) {
         messageBox(msg, mfError | mfOKButton);
         return false;
     };
 
-    if(account.username.empty() || account.password.empty()
+    if(account.username.empty() || (passwordRequired && account.password.empty())
        || account.smtpHost.empty() || account.imapHost.empty()){
         return fail("All fields are required.");
     }

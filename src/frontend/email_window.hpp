@@ -25,5 +25,7 @@ class EmailWindow : public TWindow {
 
 public:
     EmailWindow(const TRect &bounds, Application& app);
+    // Something was written that would be lost by closing the window
+    bool hasDraft() const;
     virtual void handleEvent(TEvent& event) override;
 };

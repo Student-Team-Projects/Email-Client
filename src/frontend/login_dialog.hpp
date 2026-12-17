@@ -27,6 +27,13 @@ class LoginDialog : public TDialog {
     TListBox *list;
 
     std::vector<Account> get_accounts();
+    // Fills the list from config.json
+    void reloadAccounts();
+    // Asks, then deletes the selected account from config.json, the keyring
+    // and the mail saved on this computer
+    void deleteSelected();
+    // The account chosen with "Edit"
+    std::string editTarget;
 
     virtual TColorAttr mapColor(uchar) noexcept override;
 
@@ -37,4 +44,6 @@ class LoginDialog : public TDialog {
 public:
     LoginDialog(TRect r, Application& app);
     std::string username() const;
+    // After the dialog ended with cmEditAccount: the account to edit
+    const std::string& accountToEdit() const { return editTarget; }
 };
