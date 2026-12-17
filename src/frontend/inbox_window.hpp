@@ -38,6 +38,14 @@ private:
     std::vector<Folder> mailData;
     const Folder* currentFolder;
 
+    // Loading a message may ask the server (1-3 s on Gmail), so while the
+    // user moves through the list only its From and Subject are shown, and
+    // the message is loaded once the selection stays put for a moment.
+    static constexpr unsigned contentDelayMs = 250;
+    TTimerId contentTimer = nullptr;
+    void scheduleContent();
+    void cancelScheduledContent();
+
     void fetchMailData();
     // Fills the list with the messages of the current folder
     void fillList();

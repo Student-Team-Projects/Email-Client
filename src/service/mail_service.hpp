@@ -91,6 +91,11 @@ private:
 
     std::optional<Account> account_;  // with the password, in memory only
     std::unique_ptr<net::ImapSession> imap_;
+    // The folder body() left open on imap_, so the next message from the same
+    // folder is fetched without opening it again (each open is several round
+    // trips: seconds on Gmail). Anything else using imap_ forgets it.
+    std::optional<FolderPath> body_folder_;
+    void drop_session();
 };
 
 }  // namespace ec::service

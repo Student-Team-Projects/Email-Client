@@ -65,6 +65,8 @@ InboxWindow::InboxWindow(const TRect& bounds, Application& app) :
 
     contentView = new HtmlTextView(viewRect, hScrollBar, vScrollBar, {});
     insert(contentView);
+    // insert() focuses the last view; the arrow keys should move through the list
+    list->select();
 
     if (!currentFolder->messages.empty()) {
         list->focusItem(0);
@@ -102,6 +104,7 @@ void InboxWindow::refresh() {
         showSkippedFolders(outcome.skipped_folders);
     }
 
+    cancelScheduledContent();
     fetchMailData();
     fillList();
     if (currentFolder->messages.empty()) {
@@ -165,6 +168,27 @@ void InboxWindow::updateContent(int index) {
     }
 }
 
+void InboxWindow::scheduleContent() {
+    cancelScheduledContent();
+    const int index = list->focused;
+    if (index < 0 || index >= static_cast<int>(currentFolder->messages.size())) {
+        return;
+    }
+    if (contentView != nullptr) {
+        EmailBodyData loading;
+        loading.htmlLines.push_back({{{"Loading...", TextStyle::Quote, ""}}});
+        contentView->setLines(build_email_lines(currentFolder->messages[index], loading));
+    }
+    contentTimer = setTimer(contentDelayMs);
+}
+
+void InboxWindow::cancelScheduledContent() {
+    if (contentTimer != nullptr) {
+        killTimer(contentTimer);
+        contentTimer = nullptr;
+    }
+}
+
 void InboxWindow::openComposeWindow() {
     // wymiary pulpitu
     TRect r = TProgram::deskTop->getExtent();
@@ -177,6 +201,7 @@ void InboxWindow::openComposeWindow() {
 void InboxWindow::shutDown() {
     // The subviews are deleted first, but focus changes still send events to
     // this window until it is gone: they must not reach the deleted list
+    cancelScheduledContent();
     list = nullptr;
     contentView = nullptr;
     vScrollBar = nullptr;
@@ -189,6 +214,14 @@ void InboxWindow::handleEvent(TEvent& event) {
         TWindow::handleEvent(event);
         return;
     }
+    if (event.what == evBroadcast && event.message.command == cmTimerExpired &&
+        contentTimer != nullptr && event.message.infoPtr == contentTimer) {
+        contentTimer = nullptr;
+        updateContent(list->focused);
+        clearEvent(event);
+        return;
+    }
+
     int oldFocus = list->focused;
 
     if (event.what == evCommand && event.message.command == cmNewMail) {
@@ -200,15 +233,7 @@ void InboxWindow::handleEvent(TEvent& event) {
     TWindow::handleEvent(event);
 
     if (list->focused != oldFocus) {
-        updateContent(list->focused);
-    }
-
-    if (event.what == evBroadcast) {
-        if (event.message.command == cmCommandSetChanged) {
-            if(list->focused != oldFocus){
-                updateContent(list->focused);
-            }
-        }
+        scheduleContent();
     }
 }
 
