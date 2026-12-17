@@ -65,6 +65,8 @@ InboxWindow::InboxWindow(const TRect& bounds, Application& app) :
 
     contentView = new HtmlTextView(viewRect, hScrollBar, vScrollBar, {});
     insert(contentView);
+    // insert() focuses the last view; the arrow keys should move through the list
+    list->select();
 
     if (!currentFolder->messages.empty()) {
         list->focusItem(0);
