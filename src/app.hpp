@@ -4,6 +4,10 @@
 #include <filesystem>
 #include "backend/mailbox.h"
 #include <functional>
+#include <optional>
+#include <string>
+#include "core/error.hpp"
+#include "sync/progress.hpp"
 
 class Application_frontend;
 namespace ec::service {
@@ -29,7 +33,15 @@ public:
     std::string get_current_email_address();
     // Returns false if the email could not be sent
     bool send_email(const MessageToSend& email);
-    void synchronize();
+    // What the UI shows after a sync of the current account
+    struct SyncOutcome {
+        std::optional<ec::Error> error;            // the sync failed; the cache is kept
+        std::vector<std::string> skipped_folders;  // synced, but these folders were skipped
+    };
+    // Brings the cache of the current account up to date with the server.
+    // Runs on the calling (UI) thread; `on_progress` is called as in
+    // ec::sync::SyncOptions, e.g. to redraw a progress bar.
+    SyncOutcome synchronize(const ec::sync::ProgressCallback& on_progress = {});
     std::vector<Folder> fetch_email_headers();
     EmailBodyData get_email_body(const std::string& uid, const std::string& folder_path);
 
@@ -45,8 +57,9 @@ private:
     // The current account from config.json, with its password from the keyring
     Account get_current_account();
     Mailbox get_current_mailbox();
-    // The mail cache with the current account in use; nullptr (logged) if it
-    // cannot be opened or there is no usable account
+    // The mail cache with the current account in use, or why it cannot be used
+    ec::Result<ec::service::MailService*> open_mail_service();
+    // The same, with nullptr (logged) instead of the error
     ec::service::MailService* mail_service();
     std::unique_ptr<ec::service::MailService> mail_service_;
     // The address mail_service_ was last given, so the keyring is asked again

@@ -1,6 +1,7 @@
 #include "login_dialog.hpp"
 #include "app_theme.hpp"
 #include "account_helper.hpp"
+#include "sync_progress.hpp"
 
 LoginDialog::LoginDialog(TRect r, Application& app) :
     TWindowInit(&TDialog::initFrame),
@@ -105,6 +106,21 @@ Boolean LoginDialog::valid(ushort command){
             logging::log(std::string("Login failed: ") + e.what());
             messageBox(std::string("Could not log in:\n") + e.what(), mfError | mfOKButton);
             return false;
+        }
+
+        const auto outcome = syncWithProgress(app, selected_user);
+        if (outcome.error) {
+            const auto kind = outcome.error->kind;
+            if (kind == ec::ErrorKind::Auth || kind == ec::ErrorKind::NotFound) {
+                // Nothing to show without a working login: stay here
+                showSyncMessage(syncErrorText(*outcome.error, selected_user), true);
+                return false;
+            }
+            showSyncMessage(syncErrorText(*outcome.error, selected_user) +
+                                "\n\nShowing the mail saved on this computer.",
+                            true);
+        } else {
+            showSkippedFolders(outcome.skipped_folders);
         }
     }
 

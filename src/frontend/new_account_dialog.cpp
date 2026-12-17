@@ -2,6 +2,7 @@
 #include "app_theme.hpp"
 #include "account_helper.hpp"
 #include "backend/credential_store.h"
+#include "sync_progress.hpp"
 #include <filesystem>
 
 namespace {
@@ -113,10 +114,54 @@ Boolean NewAccountDialog::valid(ushort command){
         app.set_current_email_address(new_account.username);
     } catch (const std::exception& e) {
         logging::log(std::string("Login failed: ") + e.what());
+        remove_account(new_account);
         messageBox(std::string("Could not log in:\n") + e.what(), mfError | mfOKButton);
         return false;
     }
+
+    // The account is kept only if it works, so a mistyped password or host
+    // can be corrected here and "Create" pressed again
+    const auto outcome = syncWithProgress(app, new_account.username);
+    if (outcome.error) {
+        remove_account(new_account);
+        showSyncMessage(syncErrorText(*outcome.error, new_account.username) +
+                            "\n\nThe account was not added. Correct it and press Create again.",
+                        true);
+        return false;
+    }
+    showSkippedFolders(outcome.skipped_folders);
     return true;
+}
+
+void NewAccountDialog::remove_account(const Account& account){
+    try {
+        credential_store::remove(account.username, account.imapHost);
+    } catch (const std::exception& e) {
+        logging::log(std::string("Failed to remove account password: ") + e.what());
+    }
+
+    const std::string path = Application::get_config_path();
+    nlohmann::json config;
+    try {
+        std::ifstream configFile(path);
+        configFile >> config;
+    } catch (const std::exception& e) {
+        logging::log(std::string("Failed to read config.json: ") + e.what());
+        return;
+    }
+    if (!config.is_array()) return;
+
+    nlohmann::json kept = nlohmann::json::array();
+    for (const auto& existing : config) {
+        if (existing.value("username", "") != account.username) kept.push_back(existing);
+    }
+
+    std::ofstream new_config_file(path, std::ios::trunc);
+    new_config_file << kept;
+    new_config_file.close();
+    if (!new_config_file) {
+        logging::log("Failed to write config.json");
+    }
 }
 
 bool NewAccountDialog::validate(const Account& account){

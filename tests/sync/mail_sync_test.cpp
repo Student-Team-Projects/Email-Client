@@ -276,6 +276,37 @@ TEST_F(MailSyncTest, FetchesNewMessagesNewestFirstInBatches) {
     EXPECT_THAT(cached_uids("INBOX"), ElementsAre(1, 2, 3, 4, 5));
 }
 
+TEST_F(MailSyncTest, ReportsProgressPerFolderAndBatch) {
+    for (std::uint32_t uid = 1; uid <= 5; ++uid) imap.put("INBOX", message(uid));
+    imap.add_folder("Archive");
+    imap.put("Archive", message(1));
+
+    std::vector<SyncProgress> reports;
+    sync_ok(SyncOptions{.batch_size = 2,
+                        .on_progress = [&](const SyncProgress& p) { reports.push_back(p); }});
+
+    const FolderPath inbox{"INBOX"}, archive{"Archive"};
+    EXPECT_THAT(reports, ElementsAre(SyncProgress{0, 2, inbox, 0, 0},  // folder started
+                                     SyncProgress{0, 2, inbox, 0, 5},  // compared with the server
+                                     SyncProgress{0, 2, inbox, 2, 5},  // after each batch
+                                     SyncProgress{0, 2, inbox, 4, 5},
+                                     SyncProgress{0, 2, inbox, 5, 5},
+                                     SyncProgress{1, 2, archive, 0, 0},
+                                     SyncProgress{1, 2, archive, 0, 1},
+                                     SyncProgress{1, 2, archive, 1, 1}));
+}
+
+TEST_F(MailSyncTest, ReportsNothingNewWhenUpToDate) {
+    imap.put("INBOX", message(1));
+    sync_ok();
+
+    std::vector<SyncProgress> reports;
+    sync_ok(SyncOptions{.on_progress = [&](const SyncProgress& p) { reports.push_back(p); }});
+
+    const FolderPath inbox{"INBOX"};
+    EXPECT_THAT(reports, ElementsAre(SyncProgress{0, 1, inbox, 0, 0}, SyncProgress{0, 1, inbox, 0, 0}));
+}
+
 TEST_F(MailSyncTest, InterruptedSyncKeepsStoredBatchesAndContinuesNextTime) {
     for (std::uint32_t uid = 1; uid <= 5; ++uid) imap.put("INBOX", message(uid));
     imap.fail_fetch_number = 2;

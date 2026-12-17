@@ -63,3 +63,19 @@ std::string credential_store::lookup(const std::string& username,
 	if (error) g_error_free(error);
 	return result;
 }
+
+void credential_store::remove(const std::string& username,
+							  const std::string& imap_host) {
+	GError* error = nullptr;
+	secret_password_clear_sync(
+		&account_schema, nullptr, &error,
+		"username", username.c_str(),
+		"imapHost", imap_host.c_str(),
+		nullptr);
+
+	if (error) {
+		const std::string message = error->message;
+		g_error_free(error);
+		throw std::runtime_error("Could not remove account password: " + message);
+	}
+}

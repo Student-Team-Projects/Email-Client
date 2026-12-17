@@ -1,5 +1,6 @@
 #include "service/mail_service.hpp"
 
+#include <algorithm>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <memory>
@@ -89,6 +90,19 @@ TEST_F(MailServiceTest, UseAccountAddsTheAccountOnceAndUpdatesItsServers) {
     // Connected with the password given, to the new server
     EXPECT_EQ(connections[0].password, "secret");
     EXPECT_EQ(connections[0].imap_url, "imaps://new.example.com");
+}
+
+TEST_F(MailServiceTest, SyncPassesTheProgressOn) {
+    server.put("INBOX", message(1, "hello"));
+    ASSERT_TRUE(service->use_account(alice()));
+
+    std::vector<sync::SyncProgress> reports;
+    ASSERT_TRUE(service->sync({}, [&](const sync::SyncProgress& p) { reports.push_back(p); }));
+
+    // The new message of the INBOX was reported as stored
+    EXPECT_TRUE(std::ranges::any_of(reports, [](const sync::SyncProgress& p) {
+        return p.folder == FolderPath{"INBOX"} && p.fetched == 1 && p.to_fetch == 1;
+    }));
 }
 
 TEST_F(MailServiceTest, SyncFillsTheCache) {
