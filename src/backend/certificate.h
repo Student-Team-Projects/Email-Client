@@ -6,8 +6,9 @@
 #include <stdexcept>
 #include <string>
 #include "logging/logging.hpp"
+#include "net/certificate_verifier.hpp"
 
-class certificateVerifier : public vmime::security::cert::defaultCertificateVerifier {
+class certificateVerifier : public ec::net::RootCaVerifier {
 public:
     void loadRootCertificates() {
         logging::log("load_root_certificates");
@@ -28,7 +29,7 @@ public:
         vmime::security::cert::X509Certificate::import(is, rootCAs);
         // Root CAs are trusted to issue server certificates. (setX509TrustedCerts
         // would only accept a server whose own certificate is on the list.)
-        setX509RootCAs(rootCAs);
+        set_root_cas(rootCAs);
     }
 
 private:

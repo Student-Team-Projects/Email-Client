@@ -20,6 +20,7 @@ add_executable(email_client_tests
   core/error_test.cpp
   core/paths_test.cpp
   logging/log_test.cpp
+  net/certificate_verifier_test.cpp
   net/imap_session_integration_test.cpp
   service/mail_service_test.cpp
   storage/account_store_test.cpp

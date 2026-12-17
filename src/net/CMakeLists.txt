@@ -1,6 +1,7 @@
 # Talking to mail servers. VMime is used only inside: the public headers do
 # not include it, so the modules above (sync) are built and tested without it.
 add_library(ec_net STATIC
+    certificate_verifier.cpp
     imap_session.cpp
     vmime_support.cpp
 )
