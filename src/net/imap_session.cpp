@@ -158,6 +158,13 @@ public:
                 if (imap_status->getUIDNext() != 0) status.uid_next = Uid{imap_status->getUIDNext()};
             }
             return status;
+        } catch (const vmime::exceptions::command_error& e) {
+            // The server refused this folder (e.g. Gmail with some folder
+            // names) but the connection is fine: only this folder is skipped,
+            // not the whole sync as with a Network error
+            folder_.reset();
+            return fail(ErrorKind::NotFound, std::format("opening {}: the server refused it: {}",
+                                                         path.value, e.response()));
         } catch (const std::exception& e) {
             folder_.reset();
             return std::unexpected(detail::to_error(e, "opening " + path.value));
