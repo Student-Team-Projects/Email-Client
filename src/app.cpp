@@ -134,15 +134,28 @@ bool Application::send_email(const MessageToSend& email){
     return true;
 }
 
-void Application::synchronize()
+Application::SyncOutcome Application::synchronize(const ec::sync::ProgressCallback& on_progress)
 {
     logging::log("app_synchronize");
-    auto* mail = mail_service();
-    if (mail == nullptr) return;
-    auto report = mail->sync();
+    SyncOutcome outcome;
+    auto mail = open_mail_service();
+    if (!mail) {
+        outcome.error = mail.error();
+        return outcome;
+    }
+    auto report = (*mail)->sync({}, on_progress);
     if (!report) {
         ec::log::error("app: sync failed: {}", report.error().message);
+        // Read the account and its password again next time: they may have
+        // been corrected by then (e.g. the new account form tried again)
+        mail_service_account_.clear();
+        outcome.error = report.error();
+        return outcome;
     }
+    for (const auto& failure : report->failed) {
+        outcome.skipped_folders.push_back(failure.path.value);
+    }
+    return outcome;
 }
 
 std::vector<Folder> Application::fetch_email_headers(){
@@ -299,11 +312,17 @@ Mailbox Application::get_current_mailbox()
 
 ec::service::MailService* Application::mail_service()
 {
+    auto mail = open_mail_service();
+    return mail ? *mail : nullptr;
+}
+
+ec::Result<ec::service::MailService*> Application::open_mail_service()
+{
     if (!mail_service_) {
         auto opened = ec::service::MailService::open(ec::Paths::from_environment());
         if (!opened) {
             ec::log::error("app: cannot open the mail database: {}", opened.error().message);
-            return nullptr;
+            return std::unexpected(opened.error());
         }
         mail_service_ = std::move(*opened);
         mail_service_account_.clear();
@@ -314,8 +333,9 @@ ec::service::MailService* Application::mail_service()
         try {
             account = get_current_account();
         } catch (const std::exception& e) {
+            // Missing from config.json, or its password not in the keyring
             ec::log::error("app: no usable account {}: {}", current_email_address, e.what());
-            return nullptr;
+            return ec::fail(ec::ErrorKind::NotFound, e.what());
         }
         const ec::Account current{.id = {},
                                   .email = account.username,
@@ -325,7 +345,7 @@ ec::service::MailService* Application::mail_service()
         if (auto id = mail_service_->use_account(current); !id) {
             ec::log::error("app: cannot use the account {}: {}", account.username,
                            id.error().message);
-            return nullptr;
+            return std::unexpected(id.error());
         }
         mail_service_account_ = current_email_address;
     }
