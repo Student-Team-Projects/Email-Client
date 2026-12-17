@@ -81,6 +81,10 @@ EmailWindow::EmailWindow(const TRect &bounds, Application& app) :
 
 // TEditor keeps the text in a gap buffer, so `buffer` is not a plain string:
 // after editing in the middle it holds the gap and may not end with '\0'.
+bool EmailWindow::hasDraft() const {
+    return toField->data[0] != '\0' || subjectField->data[0] != '\0' || bodyEditor->bufLen > 0;
+}
+
 std::string EmailWindow::bodyText() const {
     std::string text;
     text.reserve(bodyEditor->bufLen);
