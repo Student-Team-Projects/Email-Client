@@ -82,8 +82,19 @@ Result<SyncReport> MailSync::sync_account(AccountId account, std::stop_token sto
     if (!folders) return std::unexpected(folders.error());
 
     SyncReport report;
-    for (const auto& folder : *folders) {
+    // Back to "folder 0 of 1" for sync_folder on its own, however this ends
+    struct ResetPosition {
+        MailSync& sync;
+        ~ResetPosition() {
+            sync.folder_index_ = 0;
+            sync.folder_count_ = 1;
+        }
+    } reset_position{*this};
+    folder_count_ = folders->size();
+    for (std::size_t i = 0; i < folders->size(); ++i) {
+        const auto& folder = (*folders)[i];
         if (stop.stop_requested()) return cancelled();
+        folder_index_ = i;
         auto stats = sync_folder(folder, stop);
         if (stats) {
             report.synced.push_back(std::move(*stats));
@@ -101,6 +112,7 @@ Result<SyncReport> MailSync::sync_account(AccountId account, std::stop_token sto
 
 Result<FolderSyncStats> MailSync::sync_folder(const FolderInfo& folder, std::stop_token stop) {
     FolderSyncStats stats{.path = folder.path};
+    report_progress(folder.path, 0, 0);
 
     auto status = imap_.open_folder(folder.path);
     if (!status) return std::unexpected(status.error());
@@ -128,6 +140,8 @@ Result<FolderSyncStats> MailSync::sync_folder(const FolderInfo& folder, std::sto
     if (!server) return std::unexpected(server.error());
 
     auto changes = diff(*cached, *server);
+    const std::size_t to_fetch = changes.added.size();
+    report_progress(folder.path, 0, to_fetch);
     stats.removed = changes.removed.size();
     stats.updated = changes.seen_changed.size();
 
@@ -163,6 +177,7 @@ Result<FolderSyncStats> MailSync::sync_folder(const FolderInfo& folder, std::sto
         }
         pending.clear();
         removed.clear();
+        if (!batch.empty()) report_progress(folder.path, stats.added, to_fetch);
     } while (!remaining.empty());
 
     if (stats.added + stats.removed + stats.updated > 0 || stats.reset) {
@@ -170,6 +185,16 @@ Result<FolderSyncStats> MailSync::sync_folder(const FolderInfo& folder, std::sto
                   stats.removed, stats.updated);
     }
     return stats;
+}
+
+void MailSync::report_progress(const FolderPath& folder, std::size_t fetched,
+                               std::size_t to_fetch) const {
+    if (!options_.on_progress) return;
+    options_.on_progress(SyncProgress{.folder_index = folder_index_,
+                                      .folder_count = folder_count_,
+                                      .folder = folder,
+                                      .fetched = fetched,
+                                      .to_fetch = to_fetch});
 }
 
 }  // namespace ec::sync

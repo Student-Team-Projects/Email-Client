@@ -26,12 +26,15 @@
 #include "core/types.hpp"
 #include "net/imap_session.hpp"
 #include "storage/mail_repository.hpp"
+#include "sync/progress.hpp"
 
 namespace ec::sync {
 
 struct SyncOptions {
     // New envelopes fetched and stored per transaction
     std::size_t batch_size = 500;
+    // Optional; see sync/progress.hpp
+    ProgressCallback on_progress = {};
 };
 
 // What one folder sync changed in the cache
@@ -76,9 +79,15 @@ public:
     Result<FolderSyncStats> sync_folder(const FolderInfo& folder, std::stop_token stop = {});
 
 private:
+    void report_progress(const FolderPath& folder, std::size_t fetched, std::size_t to_fetch) const;
+
     storage::MailRepository& repo_;
     net::ImapSession& imap_;
     SyncOptions options_;
+    // Position of the folder being synced, for the progress reports;
+    // sync_folder on its own reports folder 0 of 1
+    std::size_t folder_index_ = 0;
+    std::size_t folder_count_ = 1;
 };
 
 }  // namespace ec::sync
