@@ -23,6 +23,7 @@ public:
     virtual ~InboxWindow();
 
     virtual void handleEvent(TEvent& event) override;
+    virtual void shutDown() override;
 
 private:
     Application& app;

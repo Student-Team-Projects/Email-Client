@@ -134,7 +134,21 @@ void InboxWindow::openComposeWindow() {
     }
 }
 
+void InboxWindow::shutDown() {
+    // The subviews are deleted first, but focus changes still send events to
+    // this window until it is gone: they must not reach the deleted list
+    list = nullptr;
+    contentView = nullptr;
+    vScrollBar = nullptr;
+    hScrollBar = nullptr;
+    TWindow::shutDown();
+}
+
 void InboxWindow::handleEvent(TEvent& event) {
+    if (list == nullptr) {  // being closed, see shutDown()
+        TWindow::handleEvent(event);
+        return;
+    }
     int oldFocus = list->focused;
 
     if (event.what == evCommand && event.message.command == cmNewMail) {
