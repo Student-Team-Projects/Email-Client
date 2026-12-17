@@ -53,6 +53,9 @@ protected:
 };
 
 TEST_F(CertificateVerifierTest, VmimeAloneRejectsAChainEndingInACrossSignedRoot) {
+    if (!ec::net::vmime_checks_only_the_last_certificate) {
+        GTEST_SKIP() << "this VMime builds the certification path itself";
+    }
     cert::defaultCertificateVerifier vmime_verifier;
     vmime_verifier.setX509RootCAs({unrelated_root, root});
     EXPECT_THROW(vmime_verifier.verify(long_chain, "mail.test"),
@@ -81,6 +84,9 @@ TEST_F(CertificateVerifierTest, StillChecksTheHostName) {
 }
 
 TEST_F(CertificateVerifierTest, TrimsAfterTheFirstCertificateATrustedRootSigned) {
+    if (!ec::net::vmime_checks_only_the_last_certificate) {
+        GTEST_SKIP() << "this VMime builds the certification path itself";
+    }
     const auto trimmed = trim_to_trusted_root(long_chain, {unrelated_root, root});
     ASSERT_EQ(trimmed->getCount(), 2u);
     EXPECT_EQ(trimmed->getAt(1), intermediate);
