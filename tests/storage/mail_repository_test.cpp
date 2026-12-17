@@ -112,7 +112,7 @@ TEST_F(MailRepositoryTest, ReplaceFoldersAddsUpdatesAndRemovesFolders) {
 }
 
 TEST_F(MailRepositoryTest, ReplaceFoldersKeepsTheSyncStateAndMessagesOfExistingFolders) {
-    const FolderSyncState state{UidValidity{7}, Uid{11}};
+    const FolderSyncState state{UidValidity{7}, Uid{11}, 123};
     const auto header = message(10, 100);
     ASSERT_TRUE(repo.apply_sync(inbox, state, std::span(&header, 1), {}));
     const FolderInfo list[] = {folder("INBOX", SpecialUse::Inbox), folder("Other")};
@@ -309,7 +309,7 @@ TEST_F(MailRepositoryTest, FindMessageLooksUpByFolderAndUid) {
 
 TEST_F(MailRepositoryTest, ResetFolderDeletesMessagesAndSetsTheNewUidValidity) {
     const MessageHeader headers[] = {message(1, 100), message(2, 200)};
-    ASSERT_TRUE(repo.apply_sync(inbox, {UidValidity{5}, Uid{3}}, headers, {}));
+    ASSERT_TRUE(repo.apply_sync(inbox, {UidValidity{5}, Uid{3}, 40}, headers, {}));
     ASSERT_TRUE(repo.apply_sync(other, {UidValidity{5}, Uid{3}}, headers, {}));
     const auto id = stored(1).id;
     ASSERT_TRUE(repo.store_body(id, MessageBody{.text = "x", .html = {}}));
@@ -317,6 +317,7 @@ TEST_F(MailRepositoryTest, ResetFolderDeletesMessagesAndSetsTheNewUidValidity) {
     ASSERT_TRUE(repo.reset_folder(inbox, UidValidity{6}));
 
     EXPECT_EQ(repo.message_count(inbox), 0);
+    // The HIGHESTMODSEQ of the old folder means nothing for the new one
     EXPECT_EQ(repo.sync_state(inbox), (FolderSyncState{UidValidity{6}, std::nullopt}));
     EXPECT_FALSE(body_cached(id));
     EXPECT_EQ(repo.message_count(other), 2);  // other folders are untouched
