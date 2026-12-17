@@ -7,6 +7,7 @@ set(FRONTEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/inbox_window.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/app_theme.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/html_text_view.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/sync_progress.cpp
 )
 target_sources(email_client_core PRIVATE ${FRONTEND_SOURCES})
 

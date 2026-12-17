@@ -259,8 +259,8 @@ void Application::set_current_email_address(std::string new_address){
     // Refresh emails immidiately if we have some loaded
     frontend->refresh_emails();
     logging::log("after_refresh");
-    // And download them
-    synchronize();
+    // Downloading them is up to the caller (synchronize), so the UI can show
+    // the progress and what went wrong
 }
 
 std::string Application::get_current_email_address(){

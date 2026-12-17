@@ -2,6 +2,7 @@
 #include "app_theme.hpp"
 #include "account_helper.hpp"
 #include "backend/credential_store.h"
+#include "sync_progress.hpp"
 #include <filesystem>
 
 namespace {
@@ -116,6 +117,13 @@ Boolean NewAccountDialog::valid(ushort command){
         messageBox(std::string("Could not log in:\n") + e.what(), mfError | mfOKButton);
         return false;
     }
+
+    const auto outcome = syncWithProgress(app, new_account.username);
+    if (outcome.error) {
+        showSyncMessage(syncErrorText(*outcome.error, new_account.username), true);
+        return false;
+    }
+    showSkippedFolders(outcome.skipped_folders);
     return true;
 }
 
