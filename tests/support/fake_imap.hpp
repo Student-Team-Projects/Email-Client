@@ -62,6 +62,7 @@ public:
 
     Result<net::FolderStatus> open_folder(const FolderPath& path) override {
         if (auto e = take_failure()) return std::unexpected(*e);
+        opened.push_back(path.value);
         open_ = nullptr;
         auto it = std::ranges::find(folders, path, [](const Folder& f) { return f.info.path; });
         if (it == folders.end()) return fail(ErrorKind::NotFound, "no folder " + path.value);
@@ -122,6 +123,8 @@ public:
     // UIDs asked for by each fetch_headers call, and by fetch_body
     std::vector<std::vector<std::uint32_t>> fetches;
     std::vector<std::uint32_t> body_fetches;
+    // Folders asked for by each open_folder call
+    std::vector<std::string> opened;
 
 private:
     std::optional<Error> take_failure() {

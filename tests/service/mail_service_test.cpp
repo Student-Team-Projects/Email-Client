@@ -153,6 +153,55 @@ TEST_F(MailServiceTest, BodyIsDownloadedOnceThenServedFromTheCache) {
     EXPECT_THAT(server.body_fetches, ElementsAre(1));
 }
 
+TEST_F(MailServiceTest, BodiesFromTheSameFolderOpenItOnce) {
+    server.put("INBOX", message(1));
+    server.put("INBOX", message(2));
+    server.add_folder("Archive");
+    server.put("Archive", message(3));
+    use_and_sync();
+    const auto inbox1 = cached(1);
+    const auto inbox2 = cached(2);
+    auto archived = service->find_message(FolderPath{"Archive"}, Uid{3});
+    ASSERT_TRUE(archived && *archived);
+    server.opened.clear();
+
+    ASSERT_TRUE(service->body(inbox1));
+    ASSERT_TRUE(service->body(inbox2));
+    ASSERT_TRUE(service->body(**archived));
+    ASSERT_TRUE(service->body(cached(1)));  // from the cache: no server call
+
+    EXPECT_THAT(server.opened, ElementsAre("INBOX", "Archive"));
+    EXPECT_THAT(server.body_fetches, ElementsAre(1, 2, 3));
+}
+
+TEST_F(MailServiceTest, OpensTheFolderAgainForABodyAfterASync) {
+    server.put("INBOX", message(1));
+    server.put("INBOX", message(2));
+    use_and_sync();
+    ASSERT_TRUE(service->body(cached(1)));
+    ASSERT_TRUE(service->sync());
+    server.opened.clear();
+
+    ASSERT_TRUE(service->body(cached(2)));
+
+    EXPECT_THAT(server.opened, ElementsAre("INBOX"));
+}
+
+TEST_F(MailServiceTest, OpensTheFolderAgainAfterAFailedBodyFetch) {
+    server.put("INBOX", message(1));
+    server.put("INBOX", message(2));
+    use_and_sync();
+    ASSERT_TRUE(service->body(cached(1)));
+    server.opened.clear();
+    server.fail_next_call = Error{ErrorKind::Network, "connection closed by the server"};
+
+    auto body = service->body(cached(2));
+
+    ASSERT_TRUE(body) << body.error().message;
+    EXPECT_THAT(server.opened, ElementsAre("INBOX"));
+    EXPECT_EQ(connections.size(), 2u);
+}
+
 TEST_F(MailServiceTest, BodyOfAMessageDeletedOnTheServerIsNotFound) {
     server.put("INBOX", message(1));
     use_and_sync();

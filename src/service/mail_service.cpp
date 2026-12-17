@@ -44,7 +44,7 @@ Result<AccountId> MailService::use_account(const Account& account) {
 
     if (!account_ || account_->id != current.id || account_->password != current.password ||
         account_->imap_url != current.imap_url) {
-        imap_.reset();
+        drop_session();
     }
     account_ = std::move(current);
     return account_->id;
@@ -57,12 +57,17 @@ Result<> MailService::remove_account(std::string_view email) {
         return std::unexpected(stored.error());
     }
     if (account_ && account_->id == stored->id) {
-        imap_.reset();
+        drop_session();
         account_.reset();
     }
     if (auto removed = accounts_.remove(stored->id); !removed) return removed;
     log::info("service: removed the account {} and its cached mail", stored->email);
     return {};
+}
+
+void MailService::drop_session() {
+    imap_.reset();
+    body_folder_.reset();
 }
 
 Result<AccountId> MailService::current_account() const {
@@ -89,7 +94,7 @@ Result<T> MailService::with_session(Operation operation) {
         if (result || result.error().kind != ErrorKind::Network || attempt == 2) return result;
         // Most likely the server closed a connection kept open for a while
         log::info("service: {}; connecting again", result.error().message);
-        imap_.reset();
+        drop_session();
     }
 }
 
@@ -98,6 +103,7 @@ Result<sync::SyncReport> MailService::sync(std::stop_token stop,
     auto account = current_account();
     if (!account) return std::unexpected(account.error());
     return with_session<sync::SyncReport>([&](net::ImapSession& imap) {
+        body_folder_.reset();  // the sync opens other folders
         return sync::MailSync(repo_, imap, sync::SyncOptions{.on_progress = on_progress})
             .sync_account(*account, stop);
     });
@@ -136,11 +142,19 @@ Result<MessageBody> MailService::body(const MessageHeader& message) {
     }
 
     auto fetched =
-        with_session<std::optional<MessageBody>>([&](net::ImapSession& imap) {
-            return imap.open_folder(folder->path).and_then([&](const net::FolderStatus&) {
-                return imap.fetch_body(message.uid);
+        with_session<std::optional<MessageBody>>(
+            [&](net::ImapSession& imap) -> Result<std::optional<MessageBody>> {
+                if (body_folder_ != folder->path) {
+                    body_folder_.reset();
+                    if (auto opened = imap.open_folder(folder->path); !opened) {
+                        return std::unexpected(opened.error());
+                    }
+                    body_folder_ = folder->path;
+                }
+                auto body = imap.fetch_body(message.uid);
+                if (!body) body_folder_.reset();  // open it again next time
+                return body;
             });
-        });
     if (!fetched) return std::unexpected(fetched.error());
     if (!*fetched) {
         return fail(ErrorKind::NotFound,
