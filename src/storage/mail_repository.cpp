@@ -80,6 +80,14 @@ std::optional<std::uint32_t> to_sql(std::optional<Uid> value) {
     return value.transform([](Uid v) { return v.value; });
 }
 
+// RFC 7162 keeps mod-sequences below 2^63, so they fit an SQLite INTEGER
+std::optional<std::int64_t> to_sql(std::optional<std::uint64_t> value) {
+    return value.transform([](std::uint64_t v) {
+        return static_cast<std::int64_t>(
+            std::min<std::uint64_t>(v, std::numeric_limits<std::int64_t>::max()));
+    });
+}
+
 constexpr std::string_view folder_columns = "SELECT id, path, display_name, special_use";
 
 FolderInfo read_folder(const Statement& stmt) {
@@ -203,7 +211,8 @@ Result<std::vector<FolderInfo>> MailRepository::folders(AccountId account) {
 }
 
 Result<FolderSyncState> MailRepository::sync_state(FolderId folder) {
-    auto stmt = statements_.get("SELECT uid_validity, uid_next FROM folders WHERE id = ?");
+    auto stmt = statements_.get(
+        "SELECT uid_validity, uid_next, highest_modseq FROM folders WHERE id = ?");
     if (!stmt) return std::unexpected(stmt.error());
     (*stmt)->bind(1, folder.value);
     auto row = (*stmt)->step();
@@ -215,6 +224,9 @@ Result<FolderSyncState> MailRepository::sync_state(FolderId folder) {
     }
     if (auto v = (*stmt)->column_optional_int64(1)) {
         state.uid_next = Uid{static_cast<std::uint32_t>(*v)};
+    }
+    if (auto v = (*stmt)->column_optional_int64(2); v && *v >= 0) {
+        state.highest_modseq = static_cast<std::uint64_t>(*v);
     }
     return state;
 }
@@ -295,12 +307,14 @@ Result<> MailRepository::apply_sync(FolderId folder, const FolderSyncState& stat
         if (auto r = upsert_message(folder, header); !r) return r;
     }
 
-    auto stmt = statements_.get("UPDATE folders SET uid_validity = ?, uid_next = ? WHERE id = ?");
+    auto stmt = statements_.get(
+        "UPDATE folders SET uid_validity = ?, uid_next = ?, highest_modseq = ? WHERE id = ?");
     if (!stmt) return std::unexpected(stmt.error());
     (*stmt)
         ->bind(1, to_sql(state.uid_validity))
         .bind(2, to_sql(state.uid_next))
-        .bind(3, folder.value);
+        .bind(3, to_sql(state.highest_modseq))
+        .bind(4, folder.value);
     if (auto r = (*stmt)->run(); !r) return r;
 
     return tx->commit();
@@ -311,7 +325,8 @@ Result<> MailRepository::reset_folder(FolderId folder, UidValidity uid_validity)
     if (!tx) return std::unexpected(tx.error());
     {
         auto stmt =
-            statements_.get("UPDATE folders SET uid_validity = ?, uid_next = NULL WHERE id = ?");
+            statements_.get("UPDATE folders SET uid_validity = ?, uid_next = NULL, "
+                            "highest_modseq = NULL WHERE id = ?");
         if (!stmt) return std::unexpected(stmt.error());
         (*stmt)->bind(1, uid_validity.value).bind(2, folder.value);
         if (auto r = (*stmt)->run(); !r) return r;

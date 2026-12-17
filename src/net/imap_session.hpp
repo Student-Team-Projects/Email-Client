@@ -34,6 +34,9 @@ struct FolderStatus {
     UidValidity uid_validity;
     std::optional<Uid> uid_next;  // not every server sends it
     std::size_t message_count = 0;
+    // HIGHESTMODSEQ (RFC 7162 CONDSTORE): grows with every change to the
+    // folder, flags included. Only from servers with CONDSTORE, e.g. Gmail.
+    std::optional<std::uint64_t> highest_modseq = {};
 
     bool operator==(const FolderStatus&) const = default;
 };
@@ -55,6 +58,10 @@ public:
     // Opens a folder read-only, closing the one opened before. The other
     // calls below work on the open folder. NotFound if there is no such folder.
     virtual Result<FolderStatus> open_folder(const FolderPath& path) = 0;
+
+    // The status of a folder without opening it (one STATUS command); the
+    // open folder stays open. NotFound if there is no such folder.
+    virtual Result<FolderStatus> folder_status(const FolderPath& path) = 0;
 
     // UID and flags of every message in the open folder, ascending by UID
     virtual Result<std::vector<MessageFlags>> list_messages() = 0;

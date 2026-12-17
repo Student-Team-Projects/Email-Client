@@ -44,6 +44,7 @@ struct FolderSyncStats {
     std::size_t removed = 0;  // messages deleted on the server
     std::size_t updated = 0;  // messages whose \Seen flag changed
     bool reset = false;       // UIDVALIDITY changed: the folder was fetched anew
+    bool unchanged = false;   // the server reported no change: not even opened
 
     bool operator==(const FolderSyncStats&) const = default;
 };
@@ -79,6 +80,9 @@ public:
     Result<FolderSyncStats> sync_folder(const FolderInfo& folder, std::stop_token stop = {});
 
 private:
+    // True if one STATUS shows the folder as it was at the last full sync
+    Result<bool> unchanged_on_server(const FolderInfo& folder,
+                                     const storage::FolderSyncState& state);
     void report_progress(const FolderPath& folder, std::size_t fetched, std::size_t to_fetch) const;
 
     storage::MailRepository& repo_;

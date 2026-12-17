@@ -25,6 +25,9 @@ public:
         std::map<std::uint32_t, MessageHeader> messages;
         std::map<std::uint32_t, MessageBody> bodies;
         std::optional<Error> open_error;
+        // Set for a server with CONDSTORE; a test that changes the folder
+        // raises it, like a real server would
+        std::optional<std::uint64_t> highest_modseq;
     };
 
     Folder& add_folder(std::string path, SpecialUse use = SpecialUse::None,
@@ -37,7 +40,8 @@ public:
                                  .uid_validity = UidValidity{1},
                                  .messages = {},
                                  .bodies = {},
-                                 .open_error = std::nullopt});
+                                 .open_error = std::nullopt,
+                                 .highest_modseq = std::nullopt});
         return folders.back();
     }
 
@@ -68,11 +72,15 @@ public:
         if (it == folders.end()) return fail(ErrorKind::NotFound, "no folder " + path.value);
         if (it->open_error) return std::unexpected(*it->open_error);
         open_ = &*it;
-        net::FolderStatus status{.uid_validity = it->uid_validity,
-                                 .uid_next = Uid{1},
-                                 .message_count = it->messages.size()};
-        if (!it->messages.empty()) status.uid_next = Uid{it->messages.rbegin()->first + 1};
-        return status;
+        return status_of(*it);
+    }
+
+    Result<net::FolderStatus> folder_status(const FolderPath& path) override {
+        if (auto e = take_failure()) return std::unexpected(*e);
+        statuses.push_back(path.value);
+        auto it = std::ranges::find(folders, path, [](const Folder& f) { return f.info.path; });
+        if (it == folders.end()) return fail(ErrorKind::NotFound, "no folder " + path.value);
+        return status_of(*it);
     }
 
     Result<std::vector<net::MessageFlags>> list_messages() override {
@@ -123,10 +131,20 @@ public:
     // UIDs asked for by each fetch_headers call, and by fetch_body
     std::vector<std::vector<std::uint32_t>> fetches;
     std::vector<std::uint32_t> body_fetches;
-    // Folders asked for by each open_folder call
+    // Folders asked for by each open_folder call, and by folder_status
     std::vector<std::string> opened;
+    std::vector<std::string> statuses;
 
 private:
+    static net::FolderStatus status_of(const Folder& folder) {
+        net::FolderStatus status{.uid_validity = folder.uid_validity,
+                                 .uid_next = Uid{1},
+                                 .message_count = folder.messages.size(),
+                                 .highest_modseq = folder.highest_modseq};
+        if (!folder.messages.empty()) status.uid_next = Uid{folder.messages.rbegin()->first + 1};
+        return status;
+    }
+
     std::optional<Error> take_failure() {
         auto e = std::move(fail_next_call);
         fail_next_call.reset();
@@ -147,6 +165,9 @@ public:
     }
     Result<net::FolderStatus> open_folder(const FolderPath& path) override {
         return server_.open_folder(path);
+    }
+    Result<net::FolderStatus> folder_status(const FolderPath& path) override {
+        return server_.folder_status(path);
     }
     Result<std::vector<net::MessageFlags>> list_messages() override {
         return server_.list_messages();

@@ -65,9 +65,16 @@ constexpr std::string_view schema_v2 = R"sql(
 ALTER TABLE accounts DROP COLUMN password;
 )sql";
 
+// HIGHESTMODSEQ of the folder at its last full sync (see MailSync): when the
+// server still reports the same, the folder has not changed and is skipped
+constexpr std::string_view schema_v3 = R"sql(
+ALTER TABLE folders ADD COLUMN highest_modseq INTEGER;
+)sql";
+
 constexpr Migration migrations[] = {
     {1, schema_v1},
     {2, schema_v2},
+    {3, schema_v3},
 };
 
 }  // namespace

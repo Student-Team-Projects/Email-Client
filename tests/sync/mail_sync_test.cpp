@@ -141,6 +141,117 @@ TEST_F(MailSyncTest, SyncWithoutChangesFetchesNoHeaders) {
     EXPECT_EQ(report.synced[0], (FolderSyncStats{.path = {"INBOX"}}));
 }
 
+// --- skipping folders that did not change (CONDSTORE's HIGHESTMODSEQ)
+
+TEST_F(MailSyncTest, StoresHighestModseqAfterAFullSync) {
+    imap.folder("INBOX").highest_modseq = 7;
+    imap.put("INBOX", message(1));
+
+    sync_ok();
+
+    auto state = repo.sync_state(local_folder("INBOX").id);
+    ASSERT_TRUE(state);
+    EXPECT_EQ(state->highest_modseq, 7u);
+}
+
+TEST_F(MailSyncTest, UnchangedFolderIsNotOpened) {
+    imap.folder("INBOX").highest_modseq = 7;
+    imap.put("INBOX", message(1));
+    sync_ok();
+    imap.opened.clear();
+
+    auto report = sync_ok();
+
+    EXPECT_THAT(imap.statuses, ElementsAre("INBOX"));
+    EXPECT_THAT(imap.opened, IsEmpty());
+    ASSERT_EQ(report.synced.size(), 1u);
+    EXPECT_EQ(report.synced[0], (FolderSyncStats{.path = {"INBOX"}, .unchanged = true}));
+}
+
+TEST_F(MailSyncTest, ChangedFlagRaisesModseqAndIsSynced) {
+    imap.folder("INBOX").highest_modseq = 7;
+    imap.put("INBOX", message(1));
+    sync_ok();
+    imap.folder("INBOX").messages[1].seen = true;
+    imap.folder("INBOX").highest_modseq = 8;
+
+    auto report = sync_ok();
+
+    ASSERT_EQ(report.synced.size(), 1u);
+    EXPECT_EQ(report.synced[0].updated, 1u);
+    EXPECT_TRUE(cached("INBOX")[0].seen);
+    EXPECT_EQ(repo.sync_state(local_folder("INBOX").id)->highest_modseq, 8u);
+}
+
+TEST_F(MailSyncTest, NewMessageRaisesModseqAndIsFetched) {
+    imap.folder("INBOX").highest_modseq = 7;
+    imap.put("INBOX", message(1));
+    sync_ok();
+    imap.put("INBOX", message(2));
+    imap.folder("INBOX").highest_modseq = 8;
+
+    sync_ok();
+
+    EXPECT_THAT(cached_uids("INBOX"), ElementsAre(1, 2));
+}
+
+TEST_F(MailSyncTest, ServerWithoutCondstoreIsAlwaysSyncedInFull) {
+    imap.put("INBOX", message(1));
+    sync_ok();
+    imap.opened.clear();
+
+    sync_ok();
+
+    EXPECT_THAT(imap.statuses, IsEmpty());
+    EXPECT_THAT(imap.opened, ElementsAre("INBOX"));
+}
+
+TEST_F(MailSyncTest, CacheThatLostMessagesIsSyncedInFull) {
+    imap.folder("INBOX").highest_modseq = 7;
+    imap.put("INBOX", message(1));
+    imap.put("INBOX", message(2));
+    sync_ok();
+    const auto inbox = local_folder("INBOX").id;
+    auto state = repo.sync_state(inbox);
+    ASSERT_TRUE(state);
+    const std::vector<Uid> lost{Uid{1}};
+    ASSERT_TRUE(repo.apply_sync(inbox, *state, {}, lost));
+
+    sync_ok();
+
+    EXPECT_THAT(cached_uids("INBOX"), ElementsAre(1, 2));
+}
+
+TEST_F(MailSyncTest, InterruptedSyncDoesNotStoreHighestModseq) {
+    imap.folder("INBOX").highest_modseq = 7;
+    for (std::uint32_t uid = 1; uid <= 5; ++uid) imap.put("INBOX", message(uid));
+    imap.fail_fetch_number = 2;
+
+    MailSync sync(repo, imap, SyncOptions{.batch_size = 2});
+    ASSERT_FALSE(sync.sync_account(account));
+    EXPECT_EQ(repo.sync_state(local_folder("INBOX").id)->highest_modseq, std::nullopt);
+
+    imap.fail_fetch_number.reset();
+    sync_ok(SyncOptions{.batch_size = 2});
+
+    EXPECT_THAT(cached_uids("INBOX"), ElementsAre(1, 2, 3, 4, 5));
+    EXPECT_EQ(repo.sync_state(local_folder("INBOX").id)->highest_modseq, 7u);
+}
+
+TEST_F(MailSyncTest, ChangedUidValidityForgetsHighestModseq) {
+    imap.folder("INBOX").highest_modseq = 7;
+    imap.put("INBOX", message(1));
+    sync_ok();
+    imap.folder("INBOX").uid_validity = UidValidity{2};
+    imap.folder("INBOX").highest_modseq = 3;  // a new folder counts anew
+
+    auto report = sync_ok();
+
+    ASSERT_EQ(report.synced.size(), 1u);
+    EXPECT_TRUE(report.synced[0].reset);
+    EXPECT_EQ(repo.sync_state(local_folder("INBOX").id)->highest_modseq, 3u);
+}
+
 TEST_F(MailSyncTest, FetchesOnlyTheNewMessages) {
     imap.put("INBOX", message(1));
     imap.put("INBOX", message(2));

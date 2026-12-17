@@ -156,6 +156,9 @@ public:
             if (auto imap_status =
                     vmime::dynamicCast<vmime::net::imap::IMAPFolderStatus>(folder->getStatus())) {
                 if (imap_status->getUIDNext() != 0) status.uid_next = Uid{imap_status->getUIDNext()};
+                if (imap_status->getHighestModSeq() != 0) {
+                    status.highest_modseq = imap_status->getHighestModSeq();
+                }
             }
             return status;
         } catch (const vmime::exceptions::command_error& e) {
@@ -168,6 +171,29 @@ public:
         } catch (const std::exception& e) {
             folder_.reset();
             return std::unexpected(detail::to_error(e, "opening " + path.value));
+        }
+    }
+
+    Result<FolderStatus> folder_status(const FolderPath& path) override {
+        try {
+            auto folder =
+                store_->getFolder(vmime::utility::path::fromString(path.value, "/", utf8));
+            auto imap_status =
+                vmime::dynamicCast<vmime::net::imap::IMAPFolderStatus>(folder->getStatus());
+            if (!imap_status) return fail(ErrorKind::InvalidInput, "not an IMAP folder");
+            FolderStatus status;
+            status.uid_validity = UidValidity{imap_status->getUIDValidity()};
+            status.message_count = imap_status->getMessageCount();
+            if (imap_status->getUIDNext() != 0) status.uid_next = Uid{imap_status->getUIDNext()};
+            if (imap_status->getHighestModSeq() != 0) {
+                status.highest_modseq = imap_status->getHighestModSeq();
+            }
+            return status;
+        } catch (const vmime::exceptions::command_error& e) {
+            return fail(ErrorKind::NotFound, std::format("status of {}: the server refused it: {}",
+                                                         path.value, e.response()));
+        } catch (const std::exception& e) {
+            return std::unexpected(detail::to_error(e, "status of " + path.value));
         }
     }
 

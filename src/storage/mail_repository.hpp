@@ -12,11 +12,12 @@
 
 namespace ec::storage {
 
-// What the cache knows about a folder on the server: UIDVALIDITY and UIDNEXT
-// from the last sync. Both empty for a folder that has never been synced.
+// What the cache knows about a folder on the server: UIDVALIDITY, UIDNEXT and
+// HIGHESTMODSEQ from the last sync. All empty for a folder never synced.
 struct FolderSyncState {
     std::optional<UidValidity> uid_validity;
     std::optional<Uid> uid_next;
+    std::optional<std::uint64_t> highest_modseq = {};
 
     bool operator==(const FolderSyncState&) const = default;
 };
